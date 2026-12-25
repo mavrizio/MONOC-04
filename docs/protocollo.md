@@ -15,7 +15,7 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `LIDCAL chiusa aperta` | Salva i due impulsi in µs con le uscite disabilitate. Accetta anche un impulso di chiusura maggiore dell'impulso di apertura. |
 | `LIDMOVE apertura` | Sposta la palpebra abilitata da 0% chiusa a 100% aperta. |
 | `NEUTRAL` | Riporta gli assi attivi al centro e la palpebra calibrata alla posizione aperta. |
-| `PLAY BLINK`, `PLAY SCAN` | Avvia un’animazione quando tutti gli assi sono abilitati. |
+| `PLAY BLINK`, `PLAY SCAN` | Avvia battito o scansione quando tutti gli assi sono abilitati. Dal firmware 0.3.1 usa l’eventuale macro salvata sotto `blink` o `scan`. Sono accettati anche i codici minuscoli. |
 | `POSE x y palpebra bocca collo` | Prova una posa con tutti gli assi abilitati. Le percentuali vanno da −100 a +100, salvo la palpebra da 0 a 100. |
 | `MBEGIN codice numero_pose` | Inizia il caricamento a uscite disabilitate. Il codice inizia con una lettera minuscola e ha al massimo 15 caratteri tra a–z, 0–9 e underscore. |
 | `MPOINT ms x y palpebra bocca collo` | Aggiunge una posa. Il primo tempo è 0 ms e i successivi crescono fino a un massimo di 600 000 ms. |
@@ -34,3 +34,5 @@ Dopo 1,8 secondi senza un comando valido il firmware alza OE. Dopo 15 secondi se
 Disponibili dal firmware 0.3.0. Il Raspberry Pi potrà inviare `ARM ALL`, poi `PLAY scansione` e continuare a inviare `PING` ogni 500 ms. L’arrivo alla prima posa parte dalla posizione comandata corrente. Tra le pose il firmware interpola gli assi sullo stesso intervallo. Allunga il tratto se necessario per rispettare la velocità calibrata dell’asse più lento. Il C3 resta sull’ultima posa dopo l’esecuzione finché arriva un altro comando o scade il controllo della connessione.
 
 L’app tiene la libreria modificabile sul Mac. **Salva sul Mac** e **Carica sul C3** aggiornano le rispettive copie. Il numero di macro nel C3 dipende dallo spazio NVS disponibile. `STOP` annulla la riproduzione e un caricamento ancora in preparazione.
+
+Nell’editor i cursori inviano `POSE` durante il trascinamento quando tutti gli assi sono abilitati. L’anteprima aggiorna la posa di destinazione in RAM. I due preset **Battito della palpebra** e **Scansione** sono modificabili dalla libreria. Per usare le modifiche anche con i pulsanti rapidi, salva la macro sul Mac e caricala sul C3. Eliminando la copia `blink` o `scan` dal C3, il firmware torna all’animazione di fabbrica.

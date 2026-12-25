@@ -20,6 +20,21 @@ struct MotionMacro: Codable, Equatable, Identifiable {
 
     var id: String { code }
 
+    static let presets = [
+        MotionMacro(code: "blink", name: "Battito della palpebra", poses: [
+            MacroPose(),
+            MacroPose(time: 400, axes: [0, 0, 0, 0, 0]),
+            MacroPose(time: 800)
+        ]),
+        MotionMacro(code: "scan", name: "Scansione", poses: [
+            MacroPose(),
+            MacroPose(time: 900, axes: [-55, 0, 100, 0, -27]),
+            MacroPose(time: 2_300, axes: [55, 0, 100, 0, 27]),
+            MacroPose(time: 3_300)
+        ])
+    ]
+
+
     var valid: Bool {
         let bytes = Array(code.utf8)
         return (1...15).contains(bytes.count) &&
@@ -37,7 +52,7 @@ struct MacroEditor: View {
     let font: Font
 
     @AppStorage("motionMacrosV1") private var stored = Data()
-    @State private var library: [MotionMacro] = []
+    @State private var library = MotionMacro.presets
     @Binding var draft: MotionMacro?
     @Binding var savedCode: String?
     @Binding var selectedPose: Int
@@ -69,6 +84,7 @@ struct MacroEditor: View {
             if let message { Text(message).foregroundStyle(.secondary) }
         }
         .onAppear(perform: load)
+        .onDisappear { controller.cancelMacroPreview() }
         .confirmationDialog("Eliminare l’animazione dal Mac?", isPresented: $confirmDelete) {
             Button("Elimina dal Mac", role: .destructive) {
                 guard let savedCode else { return }
@@ -138,6 +154,13 @@ struct MacroEditor: View {
                     .textFieldStyle(.roundedBorder).frame(width: 120)
                     .disabled(selectedPose == 0)
             }
+            if canPreview {
+                Text("Anteprima dal vivo attiva")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Abilita tutti gli assi per muoverli mentre regoli i cursori.")
+                    .foregroundStyle(.secondary)
+            }
             ForEach(Axis.names.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
@@ -147,7 +170,12 @@ struct MacroEditor: View {
                     }
                     Slider(value: Binding(
                         get: { Double(pose.wrappedValue.axes[index]) },
-                        set: { pose.axes[index].wrappedValue = Int($0) }
+                        set: {
+                            var updated = pose.wrappedValue
+                            updated.axes[index] = Int($0)
+                            pose.wrappedValue = updated
+                            if canPreview { controller.previewMacroPose(updated) }
+                        }
                     ), in: (index == 2 ? 0.0 : -100.0)...100, step: 1)
                     .accessibilityLabel(Axis.names[index])
                 }
@@ -160,7 +188,7 @@ struct MacroEditor: View {
     }
 
     @ViewBuilder private func poseControls(_ pose: MacroPose, value: MotionMacro) -> some View {
-        button("Prova posa") { Task { await controller.previewMacroPose(pose) } }
+        button("Prova posa") { controller.previewMacroPose(pose) }
             .disabled(!canPreview || !pose.valid)
         button("Aggiungi posa") {
             guard let last = value.poses.last, last.time >= 0, last.time < 600_000 else { return }
@@ -185,7 +213,15 @@ struct MacroEditor: View {
                 Button("Elimina dal C3", role: .destructive) {
                     Task { await controller.deleteMacro(code: savedCode) }
                 }.disabled(!deviceReady || controller.armed != nil)
-                Button("Elimina dal Mac", role: .destructive) { confirmDelete = true }
+                if let original = MotionMacro.presets.first(where: { $0.code == savedCode }) {
+                    Button("Ripristina l’originale sul Mac") {
+                        draft = original
+                        selectedPose = 0
+                        save(original)
+                    }.disabled(modified)
+                } else {
+                    Button("Elimina dal Mac", role: .destructive) { confirmDelete = true }
+                }
             }
         }
     }
@@ -199,10 +235,13 @@ struct MacroEditor: View {
     private func load() {
         guard !stored.isEmpty else { return }
         do {
-            library = try JSONDecoder().decode([MotionMacro].self, from: stored)
-            guard library.allSatisfy(\.valid), Set(library.map(\.code)).count == library.count else {
+            let saved = try JSONDecoder().decode([MotionMacro].self, from: stored)
+            guard saved.allSatisfy(\.valid), Set(saved.map(\.code)).count == saved.count else {
                 throw MonocError.message("Libreria animazioni non valida.")
             }
+            library = MotionMacro.presets.map { preset in saved.first { $0.code == preset.code } ?? preset }
+            let defaultCodes = Set(library.map(\.code))
+            library.append(contentsOf: saved.filter { !defaultCodes.contains($0.code) })
         } catch {
             available = false
             library = []
@@ -211,6 +250,7 @@ struct MacroEditor: View {
     }
 
     private func select(_ code: String?) {
+        controller.cancelMacroPreview()
         draft = library.first { $0.code == code }
         savedCode = draft?.code
         selectedPose = 0

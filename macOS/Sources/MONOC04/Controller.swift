@@ -84,11 +84,13 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.1"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
     private var quitting = false
+    private var pendingMacroPose: MacroPose?
+    private var macroPreviewTask: Task<Void, Never>?
 
     func refresh() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
@@ -190,6 +192,7 @@ final class Controller: ObservableObject {
 
     func prepareToQuit() async {
         quitting = true
+        cancelMacroPreview()
         // Let an active transfer finish before closing the port during app termination.
         while busy {
             try? await Task.sleep(for: .milliseconds(100))
@@ -200,6 +203,7 @@ final class Controller: ObservableObject {
     }
 
     private func clearConnection() async {
+        cancelMacroPreview()
         heartbeat?.cancel()
         heartbeat = nil
         await serial.closePort()
@@ -299,9 +303,30 @@ final class Controller: ObservableObject {
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 3, 0])
     }
 
-    func previewMacroPose(_ pose: MacroPose) async {
-        guard supportsMacros, pose.valid else { return }
-        await send("POSE \(pose.wireAxes)")
+    func previewMacroPose(_ pose: MacroPose) {
+        guard supportsMacros, pose.valid, pcaReady, armed == -2, !busy, !quitting else { return }
+        pendingMacroPose = pose
+        guard macroPreviewTask == nil else { return }
+        macroPreviewTask = Task { [weak self] in
+            guard let self else { return }
+            defer { macroPreviewTask = nil }
+            while let next = pendingMacroPose, armed == -2, !busy, !quitting {
+                pendingMacroPose = nil
+                do {
+                    _ = try await serial.request("POSE \(next.wireAxes)", timeout: 0.6)
+                } catch {
+                    pendingMacroPose = nil
+                    if !busy && !quitting { status = error.localizedDescription }
+                    return
+                }
+                // Keep only the newest target while the C3 catches up with the drag.
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
+    func cancelMacroPreview() {
+        pendingMacroPose = nil
     }
 
     func uploadMacro(_ macro: MotionMacro) async {
@@ -431,6 +456,7 @@ final class Controller: ObservableObject {
 
     private func perform(_ action: () async throws -> Void) async {
         guard !busy, !quitting else { return }
+        cancelMacroPreview()
         busy = true
         defer { busy = false }
         do { try await action() }

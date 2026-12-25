@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.3.0";
+constexpr char VERSION[] = "0.3.1";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -197,6 +197,19 @@ bool playMacro(const char *code) {
     return true;
 }
 
+bool playNamedAnimation(const char *code) {
+    if (activeAxis != -2) return false;
+    bool blink = !strcmp(code, "blink") || !strcmp(code, "BLINK");
+    bool scan = !strcmp(code, "scan") || !strcmp(code, "SCAN");
+    if (!blink && !scan) return playMacro(code);
+    const char *preset = blink ? "blink" : "scan";
+    if (macroStorageReady && macros.isKey(preset)) return playMacro(preset);
+    for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
+    animation = blink ? 1 : 2;
+    animationStarted = millis();
+    return true;
+}
+
 bool macroCommand(const char *input) {
     char code[16];
     int count, codeEnd, end, ms, values[AXES];
@@ -337,13 +350,7 @@ bool command(char *input) {
         for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
         return true;
     }
-    if (activeAxis == -2 && (!strcmp(input, "PLAY BLINK") || !strcmp(input, "PLAY SCAN"))) {
-        for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
-        animation = input[5] == 'B' ? 1 : 2;
-        animationStarted = millis();
-        return true;
-    }
-    if (!strncmp(input, "PLAY ", 5)) return playMacro(input + 5);
+    if (!strncmp(input, "PLAY ", 5)) return playNamedAnimation(input + 5);
     return false;
 }
 

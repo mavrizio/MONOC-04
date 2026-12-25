@@ -16,7 +16,17 @@ export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$stage/ModuleCache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
 mkdir -p "$CLANG_MODULE_CACHE_PATH"
 app="$stage/MONOC-04.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+iconset="$stage/AppIcon.iconset"
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" "$root/macOS/Resources/AppIcon.png" \
+        --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    doubled=$((size * 2))
+    sips -z "$doubled" "$doubled" "$root/macOS/Resources/AppIcon.png" \
+        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 for arch in arm64 x86_64; do
     xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" \
         "$root"/macOS/Sources/MONOC04/*.swift -o "$stage/MONOC04-$arch"
@@ -29,6 +39,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>MONOC04</string>
 <key>CFBundleIdentifier</key><string>com.mavrizio.monoc04</string>
 <key>CFBundleName</key><string>MONOC-04</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>

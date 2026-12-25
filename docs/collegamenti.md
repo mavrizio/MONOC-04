@@ -15,7 +15,7 @@ Alimentatore servo 5,5 V    – ───┘             │
 
 Sulla testa
   OE ── 10 kΩ ── VCC (3,3 V)
-  CH5 PWM ── 470 Ω ── anodo LED rosso, catodo ── GND
+  3V3 ── 470 Ω ── anodo LED rosso, catodo ── CH5 PWM
 ```
 
 | Canale | Uscita |
@@ -30,7 +30,7 @@ Sulla testa
 - Separa `V+` (rail servo) da `VCC` (logica). Verifica con il multimetro che i pull-up di SDA e SCL vadano a 3,3 V. Il firmware usa indirizzo `0x40` e I²C a 100 kHz.
 - Il pull-up su OE deve tenerlo alto quando il C3 è in reset. Controlla se il breakout ha un pull-down o un ponte su OE. Se presente, rimuovilo o usa un breakout con OE modificabile e verifica con il tester che OE sia alto con GPIO6 scollegato. Serve un conduttore aggiuntivo base-testa per OE.
 - Porta la corrente servo con una coppia dedicata fino alla testa. Dimensiona alimentatore e cavi sui picchi misurati dei cinque servo. Usa 5,5 V solo dopo aver verificato il codice esatto dei servo e il loro intervallo nominale. Lascia accessibile lo spegnimento del rail servo.
-- Usa il pin del segnale del canale 5 per il LED, con resistenza in serie. Il valore di 470 Ω è un punto di partenza per un piccolo LED rosso indicatore a 3,3 V. Verifica polarità e luminosità sul componente reale.
+- Il controllo della pupilla in app e timeline assume un LED attivo basso. Lo schema mostra un collegamento coerente con questa polarità: il canale 5 porta a massa il catodo per accendere il LED. La resistenza da 470 Ω è un punto di partenza per un LED rosso indicatore a 3,3 V. Verifica il collegamento effettivo e il comportamento durante STOP e reset sulla tua scheda.
 - Verifica che il SuperMini esponga GPIO4, 5 e 6 come indicato. GPIO18 e GPIO19 restano assegnati alla USB integrata. Durante il collaudo il C3 è alimentato dalla USB.
 - Con cablaggio lungo controlla prima il bus con servo scollegati, poi durante i movimenti. Se compaiono errori rileva lunghezza, pull-up e forma dei segnali prima di modificare lo schema.
 

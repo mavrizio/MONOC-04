@@ -1,24 +1,34 @@
 # MONOC-04
 
-Robot animatronico da banco con un occhio, una palpebra, una bocca e un collo mobili. La pupilla rossa si accende dal pannello di controllo.
+Robot animatronico da banco con cinque servo e una pupilla rossa. Un ESP32-C3 SuperMini controlla il PCA9685 nella testa. L’app nativa macOS permette di calibrare gli assi, creare animazioni e aggiornare il firmware via USB.
 
-| Componente | Percorso |
+**Versione di banco corrente: 0.4.0.** [Scarica app e firmware da GitHub Releases](https://github.com/mavrizio/MONOC-04/releases/latest).
+
+## Da dove partire
+
+| Obiettivo | Guida |
 | --- | --- |
-| Firmware ESP32-C3 e controllo PCA9685 | [firmware](firmware/) |
-| Pannello nativo SwiftUI per macOS 14 o successivi | [macOS](macOS/) |
-| Schema e primo avvio | [Collegamenti](docs/collegamenti.md) |
-| Interfaccia USB per app Mac e futuro host Raspberry Pi | [Protocollo](docs/protocollo.md) |
-| Pacchetti e aggiornamenti | [Release](docs/release.md) |
+| Collegare il SuperMini, il PCA9685 e i servo | [Collegamenti e primo avvio](docs/collegamenti.md) |
+| Calibrare un asse o la palpebra | [Calibrazione](docs/collegamenti.md#calibrazione) |
+| Registrare, provare e salvare una scansione | [Editor delle animazioni](docs/animazioni.md) |
+| Installare l’app, aggiornare il C3 o recuperarlo via BOOT | [Installazione, aggiornamenti e release](docs/release.md) |
+| Richiamare una macro da un host USB | [Protocollo seriale](docs/protocollo.md) |
+| Consultare le modifiche principali | [Cronologia](CHANGELOG.md) |
 
-Il riferimento meccanico è il [progetto animatronico di JON-A-TRON](https://www.instructables.com/3D-Printed-Animatronic-Puppet/). I PDF e gli eventuali modelli di terzi in `_docs` restano locali.
+## Primo avvio
 
-## Avvio rapido
-
-1. Controlla lo schema con alimentazione servo scollegata.
-2. Compila il firmware con `pio run -d firmware`. Per il primo caricamento usa `pio run -d firmware -t upload --upload-port /dev/cu.usbmodemXXXX` sostituendo la porta con quella del C3.
-3. Per provare l’app in sviluppo usa `swift run --package-path macOS`. Usa `./scripts/package-macos.sh` per aggiornare il DMG universale e la copia avviabile `dist/MONOC-04.app`. Puoi aprire quella copia direttamente dal Finder.
-4. Connetti l’app, verifica che riconosca il PCA9685 e calibra un asse alla volta. Prima di abilitare tutte le uscite, verifica le corse meccaniche e salva i cinque assi.
+1. Controlla i collegamenti con il rail dei servo spento. Per il primo caricamento prepara il C3 con PlatformIO. La [procedura di primo flash](docs/release.md#primo-flash-e-recupero) inizializza anche la tabella delle partizioni.
+2. Avvia MONOC-04 su macOS 14 o successivi. Se compili dal progetto, puoi aprire direttamente `dist/MONOC-04.app`. Nel DMG pubblico trovi la stessa app universale per Mac Intel e Apple Silicon.
+3. In **Porta USB**, seleziona la porta `usbmodem…` del C3 e premi **Connetti**. Verifica che il PCA9685 risponda e calibra un asse alla volta.
+4. In **Animazioni**, usa **Attiva anteprima** dopo aver calibrato i cinque assi. Regola i cursori, registra le pose e premi **Riproduci bozza** per provare la sequenza. Quando ti soddisfa, premi **Salva sul Mac**, poi **STOP → Carica sul C3** per renderla richiamabile con il suo codice.
 
 Nel menu **Vista**, **⌘+** e **⌘−** regolano la dimensione dei caratteri. **⌘0** ripristina la dimensione normale. Chiudendo l’ultima finestra, l’app termina e rilascia la porta USB.
 
-Versione iniziale di banco. Verifiche da fare su MONOC montato: modello e corsa dei servo, livello del segnale, assorbimenti, cablaggio, aggiornamento USB e recupero BOOT.
+## Sviluppo
+
+- Firmware PlatformIO in [`firmware/`](firmware/). Compila con `pio run -d firmware`.
+- App SwiftUI in [`macOS/`](macOS/). Avvia in sviluppo con `swift run --package-path macOS` oppure genera app e DMG con `./scripts/package-macos.sh`.
+- In VS Code, apri la cartella principale con l’estensione Swift. Le configurazioni locali condivise permettono di avviare il target `MONOC04` in Debug o Release.
+- Il Raspberry Pi potrà usare i codici delle macro via USB. La telecamera e il puntamento di un bersaglio variabile sono sviluppi successivi.
+
+Il riferimento per la meccanica è il [progetto animatronico di JON-A-TRON](https://www.instructables.com/3D-Printed-Animatronic-Puppet/). I PDF e gli eventuali modelli di terzi in `_docs` restano locali.

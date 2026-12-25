@@ -22,9 +22,9 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `MSAVE` | Salva o sostituisce la macro nel C3 dopo aver ricevuto tutte le pose dichiarate, da 2 a 64 per macro. |
 | `PLAY codice` | Esegue una macro salvata quando tutti gli assi sono abilitati. |
 | `MDELETE codice` | Elimina una macro con le uscite disabilitate. |
-| `LED 0`, `LED 1` | Spegne o accende la pupilla con almeno un asse abilitato. |
+| `LED 0`, `LED 1` | Imposta il livello elettrico del canale pupilla. Sul cablaggio attivo basso di MONOC, `LED 0` accende e `LED 1` spegne. Richiede almeno un asse abilitato. |
 | `UPDATE byte` | Disabilita le uscite e apre lo slot applicativo inattivo. |
-| `DATA hex` | Invia un blocco di 1–256 byte codificato in esadecimale minuscolo. |
+| `DATA hex` | Invia dati come esadecimale minuscolo. Il parser accetta fino a 256 byte, mentre l’app invia blocchi da 96 byte per rientrare nella coda di ricezione USB anche sui firmware precedenti. Attendi `OK` prima del blocco successivo. |
 | `END` | Completa l’immagine, seleziona lo slot e riavvia dopo la risposta. |
 
 Dopo 1,8 secondi senza un comando valido il firmware alza OE. Dopo 15 secondi senza traffico durante l’aggiornamento il firmware interrompe la scrittura. Il protocollo presume accesso fisico alla USB e un solo processo host.
@@ -36,7 +36,6 @@ Disponibili dal firmware 0.3.0. Il Raspberry Pi potrà inviare `ARM ALL`, poi `P
 L’app tiene la libreria modificabile sul Mac. **Salva sul Mac** e **Carica sul C3** aggiornano le rispettive copie. Il numero di macro nel C3 dipende dallo spazio NVS disponibile. `STOP` annulla la riproduzione e un caricamento ancora in preparazione.
 
 Nell’editor i cursori inviano `POSE` durante il trascinamento quando tutti gli assi sono abilitati. L’anteprima aggiorna la posa di destinazione in RAM. I due preset **Battito della palpebra** e **Scansione** sono modificabili dalla libreria. Per usare le modifiche anche con i pulsanti rapidi, salva la macro sul Mac e caricala sul C3. Eliminando la copia `blink` o `scan` dal C3, il firmware torna all’animazione di fabbrica.
-
 
 ## Anteprima della bozza in RAM
 

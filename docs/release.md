@@ -1,14 +1,41 @@
-# Release pubbliche
+# Installazione, aggiornamenti e release
 
-Destinazione: `mavrizio/MONOC-04`. App e firmware condividono il tag stabile `vMAJOR.MINOR.PATCH`. Prima di taggare, allinea `VERSION` nel firmware e passa la stessa versione allo script Mac.
+La [release pubblica](https://github.com/mavrizio/MONOC-04/releases/latest) distribuisce due file.
 
-| File pubblico | Origine |
+| File | Destinazione |
 | --- | --- |
-| `MONOC-04-esp32c3.bin` | `firmware/.pio/build/monoc04/firmware.bin` |
-| `MONOC-04-macOS.dmg` | `./scripts/package-macos.sh MAJOR.MINOR.PATCH` |
+| `MONOC-04-macOS.dmg` | Installa l’app universale per macOS 14 o successivi. |
+| `MONOC-04-esp32c3.bin` | Immagine applicativa per aggiornare un C3 già inizializzato con le partizioni MONOC. |
 
-La schermata Aggiornamenti usa la release stabile più recente e verifica il digest SHA-256 esposto da GitHub per ogni asset. L’app scarica e apre il DMG per l’installazione guidata. Per distribuire l’app su altri Mac, configura `MONOC_CODESIGN_IDENTITY` con un’identità Developer ID e `MONOC_NOTARY_PROFILE` con il profilo del portachiavi destinato alla notarizzazione. Senza queste variabili lo script produce un DMG di sviluppo con app firmata ad hoc.
+## Aggiornare dal Mac
 
-Durante l’aggiornamento firmware il pannello mostra la fase in corso, la percentuale del trasferimento USB e l’esito del controllo dopo il riavvio. L’app salva una copia JSON della calibrazione in `~/Library/Application Support/MONOC-04`, verifica il binario e lo trasferisce allo slot applicativo inattivo attraverso USB. Il primo flash con PlatformIO inizializza anche la tabella delle partizioni. L’aggiornamento ordinario scrive solo nello slot applicativo e mantiene la partizione NVS.
+1. Apri **Aggiornamenti → Controlla aggiornamenti**. L’app legge la release stabile più recente e verifica il digest SHA-256 di ciascun file scaricato.
+2. Per l’app, premi **Scarica e apri il DMG**, chiudi la versione in uso e sostituiscila con quella del DMG. Se usi una build del progetto, chiudi l’istanza in uso e riapri direttamente `dist/MONOC-04.app`.
+3. Per il C3, collega MONOC, lascia spento il rail dei servo e premi **Aggiorna ESP32-C3**. Mantieni collegata la USB durante tutte le fasi. La barra al 100% indica che il trasferimento è finito. Attendi **Aggiornamento completato**, che compare dopo la verifica della versione avviata.
 
-Se la USB scompare durante il caricamento iniziale, tieni premuto BOOT sul SuperMini, premi RESET, quindi rilascia BOOT e riprova il caricamento con PlatformIO sulla porta USB rilevata in modalità download. Usa questa procedura anche per recuperare un firmware che non risponde più. Durante il recupero lascia spento il rail dei servo.
+Prima di trasferire il firmware, l’app salva una copia JSON della calibrazione in `~/Library/Application Support/MONOC-04/`. L’aggiornamento scrive nello slot applicativo inattivo e conserva la partizione NVS che contiene calibrazione e macro. App e firmware **0.4.0** sono necessari per la riproduzione della bozza e la traccia della pupilla.
+
+## Primo flash e recupero
+
+Per un C3 nuovo, con i servo spenti, collega la scheda via USB dati. Da una shell aperta nella cartella del progetto, compila e carica con PlatformIO, sostituendo `/dev/cu.usbmodemXXXX` con la porta rilevata.
+
+```sh
+pio run -d firmware
+pio run -d firmware -t upload --upload-port /dev/cu.usbmodemXXXX
+```
+
+Per liberare una porta occupata, chiudi l’app e ogni monitor seriale che la usa. Se il C3 non compare sul bus USB, verifica cavo dati e alimentazione. Con la USB collegata e il rail dei servo spento, tieni premuto **BOOT**, premi e rilascia **RST**, poi rilascia **BOOT**. Ricontrolla la porta e usa il caricamento PlatformIO se necessario.
+
+## Preparare una release
+
+Le release vivono in `mavrizio/MONOC-04`. App e firmware condividono il tag stabile `vMAJOR.MINOR.PATCH`. Prima di taggare, controlla la versione nel firmware e il valore di riserva dell’app. Lo script usa la versione del firmware come default.
+
+```sh
+pio run -d firmware
+./scripts/package-macos.sh
+cp firmware/.pio/build/monoc04/firmware.bin dist/MONOC-04-esp32c3.bin
+```
+
+Lo script genera **`dist/MONOC-04-macOS.dmg`** e aggiorna la **copia libera `dist/MONOC-04.app`**. Verifica la versione di entrambe, controlla la firma del bundle e il checksum del DMG. Pubblica il DMG e il binario firmware sul tag corrispondente. Controlla che l’API delle release pubbliche esponga i due digest e che coincidano con quelli locali. La CI compila app e firmware e conserva i risultati come artefatti.
+
+Per la distribuzione con firma Developer ID, configura `MONOC_CODESIGN_IDENTITY` e `MONOC_NOTARY_PROFILE` per notarizzare e allegare il ticket al DMG. Il pacchetto da banco usa una firma ad hoc quando queste impostazioni non sono fornite.

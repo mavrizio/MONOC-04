@@ -1,0 +1,24 @@
+# Cronologia delle modifiche
+
+## 0.4.0
+
+- Editor con posa di lavoro, anteprima dal vivo, registrazione, sostituzione e spostamento delle pose sulla timeline.
+- Traccia della pupilla con stati Accesa, Spenta e Mantieni.
+- Riproduzione delle bozze in RAM, una volta o in ciclo, con indicazione della posizione e arresto sulla posa corrente.
+- Lettura delle macro salvate con il formato precedente.
+
+## 0.3.x
+
+- Libreria di macro con codici stabili e interpolazione sincronizzata dei cinque assi.
+- Scansione e Battito modificabili. L’anteprima dal vivo permette di regolare i cursori senza salvare.
+
+## 0.2.x
+
+- Calibrazione della palpebra con due finecorsa e apertura da 0% a 100%. Acquisizione dei finecorsa direttamente dall’impulso comandato.
+- Barra di avanzamento dell’aggiornamento firmware e controllo della versione dopo il riavvio.
+- Connessione USB con tentativo di riavvio sulla porta Espressif e correzione dei blocchi di trasferimento.
+- Icona originale, copia avviabile in `dist`, dimensione dei caratteri regolabile e rilascio della seriale alla chiusura dell’ultima finestra.
+
+## 0.1.0
+
+- Prima build da banco con firmware ESP32-C3, controllo PCA9685, app SwiftUI, calibrazione persistente e pacchetti su GitHub Releases.

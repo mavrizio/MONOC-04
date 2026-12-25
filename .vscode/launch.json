@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder}/macOS",
+            "name": "Debug MONOC04 (macOS)",
+            "target": "MONOC04",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug MONOC04 (macOS)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder}/macOS",
+            "name": "Release MONOC04 (macOS)",
+            "target": "MONOC04",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release MONOC04 (macOS)"
+        }
+    ]
+}

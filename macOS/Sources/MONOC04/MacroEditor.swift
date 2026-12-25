@@ -349,11 +349,17 @@ struct MacroEditor: View {
         let selected = macro.poses.indices.contains(selectedPose) ? macro.poses[selectedPose] : nil
         let occupied = macro.poses.contains { $0.time == captureTime }
         button("Prova posa") { sendWorkingPose() }.disabled(!canMoveLive)
-        button("Registra nuova posa") { capture(replace: nil) }
+        button("Registra nuova posa") { capture(at: captureTime, replace: nil) }
             .disabled(!validTime || occupied || macro.poses.count >= 64)
-        button("Sostituisci posa") { capture(replace: selected?.id) }
-            .disabled(!validTime || selected == nil || (selected?.time == 0 && captureTime != 0) ||
-                      macro.poses.contains { $0.time == captureTime && $0.id != selected?.id })
+        button("Sostituisci posa") {
+            guard let selected else { return }
+            capture(at: selected.time, replace: selected.id)
+        }.disabled(selected == nil)
+        if let selected, selected.time > 0, selected.time != captureTime {
+            button("Sposta posa al tempo scelto") {
+                capture(at: captureTime, replace: selected.id, sample: selected)
+            }.disabled(!validTime || occupied)
+        }
         button("Elimina posa") {
             guard let selected else { return }
             draft?.poses.removeAll { $0.id == selected.id }
@@ -390,9 +396,9 @@ struct MacroEditor: View {
         selectedPose = macro.poses.firstIndex { $0.time == time } ?? -1
     }
 
-    private func capture(replace id: UUID?) {
+    private func capture(at time: Int, replace id: UUID?, sample: MacroPose? = nil) {
         guard var macro = draft,
-              let recorded = macro.record(workingPose, at: captureTime, replacing: id),
+              let recorded = macro.record(sample ?? workingPose, at: time, replacing: id),
               let index = macro.poses.firstIndex(where: { $0.id == recorded }) else { return }
         draft = macro
         selectedPose = index
@@ -466,7 +472,6 @@ struct MacroEditor: View {
         draft = MotionMacro(code: "anim_\(index)", name: "Animazione \(index)", poses: [first])
         selectedPose = 0
         loadWorking(first, move: false)
-        captureTime = 600
         message = nil
     }
 

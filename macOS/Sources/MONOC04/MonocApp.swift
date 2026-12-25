@@ -25,22 +25,10 @@ struct MonocApp: App {
     @NSApplicationDelegateAdaptor(MonocAppDelegate.self) private var appDelegate
     @AppStorage("interfaceZoom") private var interfaceZoom = 100
 
-    private var scale: CGFloat { CGFloat(min(160, max(80, interfaceZoom))) / 100 }
-
     var body: some Scene {
         Window("MONOC-04", id: "control") {
-            GeometryReader { geometry in
-                let width = max(850, geometry.size.width / scale)
-                let height = max(430, geometry.size.height / scale)
-                ScrollView([.horizontal, .vertical]) {
-                    ControlPanel(controller: appDelegate.controller)
-                        .frame(width: width, height: height)
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: width * scale, height: height * scale, alignment: .topLeading)
-                }
-                .defaultScrollAnchor(.topLeading)
-            }
-            .frame(minWidth: 850, minHeight: 575)
+            ControlPanel(controller: appDelegate.controller, textZoom: interfaceZoom)
+                .frame(minWidth: 850, minHeight: 575)
         }
         .defaultSize(width: 940, height: 610)
         .windowResizability(.contentMinSize)
@@ -65,6 +53,7 @@ struct MonocApp: App {
 
 struct ControlPanel: View {
     @ObservedObject var controller: Controller
+    let textZoom: Int
     @State private var section = "Calibrazione"
     @State private var selected = 0
     @State private var draft = Axis(id: 0)
@@ -79,6 +68,25 @@ struct ControlPanel: View {
     private var currentPulse: Int? {
         guard let command = controller.servoCommand, command.axis == selected else { return nil }
         return command.pulse
+    }
+
+    private func textFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        let factor = CGFloat(min(160, max(80, textZoom))) / 100
+        return .system(size: size * factor, weight: weight, design: design)
+    }
+
+    private func buttonRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(content: content)
+            VStack(alignment: .leading, content: content)
+        }
+    }
+
+    private func iconLabel(_ title: String, icon: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 13))
+            Text(title)
+        }
     }
 
     private var ready: Bool { controller.version != nil && controller.pcaReady && !controller.busy }
@@ -106,8 +114,9 @@ struct ControlPanel: View {
                 Spacer()
                 Text("APP \(controller.appVersion)").monospaced().foregroundStyle(.secondary)
             }
-            .font(.caption).padding(14)
+            .font(textFont(11)).padding(14)
         }
+        .font(textFont(13))
         .background(Color(red: 0.08, green: 0.09, blue: 0.11))
         .preferredColorScheme(.dark)
         .tint(accent)
@@ -149,8 +158,8 @@ struct ControlPanel: View {
     private func firmwareUpdatePanel(_ update: FirmwareUpdateStatus) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("Firmware ESP32-C3 · v\(update.version)", systemImage: "cpu")
-                    .font(.headline)
+                iconLabel("Firmware ESP32-C3 · v\(update.version)", icon: "cpu")
+                    .font(textFont(13, weight: .semibold))
                 Spacer()
                 if update.phase.finished {
                     Button("Chiudi") { controller.firmwareUpdate = nil }
@@ -166,10 +175,10 @@ struct ControlPanel: View {
                         .monospacedDigit()
                 }
             case .completed:
-                Label(update.phase.title, systemImage: "checkmark.circle.fill")
+                iconLabel(update.phase.title, icon: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .failed(let reason):
-                Label(update.phase.title, systemImage: "exclamationmark.triangle.fill")
+                iconLabel(update.phase.title, icon: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                 Text(reason).foregroundStyle(.secondary)
             default:
@@ -178,7 +187,7 @@ struct ControlPanel: View {
             }
             if !update.phase.finished {
                 Text("Lascia collegato il cavo USB fino alla verifica della versione.")
-                    .font(.caption)
+                    .font(textFont(11))
                     .foregroundStyle(.secondary)
             }
         }
@@ -200,9 +209,9 @@ struct ControlPanel: View {
                 Circle().fill(accent).frame(width: 12, height: 12)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text("MONOC–04").font(.system(size: 24, weight: .bold, design: .monospaced))
+                Text("MONOC–04").font(textFont(24, weight: .bold, design: .monospaced))
                 Text(controller.version.map { "ESP32-C3  /  FW \($0)" } ?? "ESP32-C3  /  OFFLINE")
-                    .font(.system(.caption, design: .monospaced))
+                    .font(textFont(11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -211,7 +220,7 @@ struct ControlPanel: View {
                     if controller.ports.isEmpty { Text("Nessuna porta USB").tag("") }
                     ForEach(controller.ports, id: \.self) { Text($0.replacingOccurrences(of: "/dev/cu.", with: "")).tag($0) }
                 }.frame(width: 235)
-                Button { controller.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                Button { controller.refresh() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 13)) }
                     .help("Aggiorna elenco porte USB")
                 Button("Connetti") { Task { await controller.connect() } }
                     .disabled(controller.selectedPort.isEmpty || controller.busy)
@@ -260,8 +269,8 @@ struct ControlPanel: View {
         Button {
             section = name
         } label: {
-            Label(name, systemImage: icon)
-                .font(.headline)
+            iconLabel(name, icon: icon)
+                .font(textFont(13, weight: .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(9)
                 .background(section == name ? .white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
@@ -280,8 +289,8 @@ struct ControlPanel: View {
 
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(draft.name).font(.largeTitle.bold())
-            Text("PCA9685  /  CANALE \(selected)").font(.system(.caption, design: .monospaced)).foregroundStyle(accent)
+            Text(draft.name).font(textFont(26, weight: .bold))
+            Text("PCA9685  /  CANALE \(selected)").font(textFont(11, design: .monospaced)).foregroundStyle(accent)
             HStack(spacing: 14) {
                 number("Minimo · µs", $draft.low)
                 number("Centro · µs", $draft.center)
@@ -299,11 +308,11 @@ struct ControlPanel: View {
             if draft.low >= draft.center || draft.high <= draft.center {
                 Text("Il minimo deve essere sotto il centro e il massimo sopra.")
                     .foregroundStyle(accent)
-                    .font(.caption)
+                    .font(textFont(11))
             }
             Divider()
             HStack {
-                Text("Posizione di prova").font(.headline)
+                Text("Posizione di prova").font(textFont(13, weight: .semibold))
                 Spacer()
                 Text("\(Int(position))%").monospacedDigit()
             }
@@ -312,7 +321,7 @@ struct ControlPanel: View {
                 if !editing { move(Int(position)) }
             }
             .disabled(!ready || controller.armed != selected)
-            HStack {
+            buttonRow {
                 Button("Abilita questo asse") {
                     armAll = false
                     confirmArm = true
@@ -337,8 +346,8 @@ struct ControlPanel: View {
         let normalized = controller.lid?.valid == true
         let canMove = ready && (controller.armed == 2 || (normalized && controller.armed == -2))
         return VStack(alignment: .leading, spacing: 16) {
-            Text("Palpebra").font(.largeTitle.bold())
-            Text("PCA9685  /  CANALE 2").font(.system(.caption, design: .monospaced)).foregroundStyle(accent)
+            Text("Palpebra").font(textFont(26, weight: .bold))
+            Text("PCA9685  /  CANALE 2").font(textFont(11, design: .monospaced)).foregroundStyle(accent)
             HStack(spacing: 14) {
                 number("Chiusa · µs", $lidDraft.closed)
                 number("Aperta · µs", $lidDraft.open)
@@ -350,7 +359,7 @@ struct ControlPanel: View {
             .disabled(!ready || controller.armed != nil || !lidDraft.valid)
             Divider()
             HStack {
-                Text(normalized ? "Apertura" : "Ricerca finecorsa").font(.headline)
+                Text(normalized ? "Apertura" : "Ricerca finecorsa").font(textFont(13, weight: .semibold))
                 Spacer()
                 Text("\(Int(position))%")
                     .monospacedDigit()
@@ -360,7 +369,7 @@ struct ControlPanel: View {
                 if !editing { move(Int(position)) }
             }
             .disabled(!canMove)
-            HStack {
+            buttonRow {
                 Button("Abilita palpebra") {
                     armAll = false
                     confirmArm = true
@@ -397,7 +406,7 @@ struct ControlPanel: View {
                 .monospacedDigit()
                 .accessibilityLabel(currentPulse.map { "\($0) microsecondi" } ?? "Uscita non attiva")
         }
-        .font(.subheadline)
+        .font(textFont(12))
         .foregroundStyle(currentPulse == nil ? Color.secondary : accent)
     }
 
@@ -408,16 +417,16 @@ struct ControlPanel: View {
 
     private func number(_ label: String, _ value: Binding<Int>) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(textFont(11)).foregroundStyle(.secondary)
             TextField(label, value: value, format: .number.grouping(.never))
-                .font(.system(.title3, design: .monospaced))
+                .font(textFont(15, design: .monospaced))
                 .textFieldStyle(.roundedBorder)
         }
     }
 
     private var animations: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Animazioni").font(.largeTitle.bold())
+            Text("Animazioni").font(textFont(26, weight: .bold))
             Text("Salva la calibrazione dei cinque assi prima di abilitare l’intera testa.")
                 .foregroundStyle(.secondary)
             Button("Abilita tutti gli assi") {
@@ -428,7 +437,7 @@ struct ControlPanel: View {
                 return axis.saved
             })
             Divider()
-            HStack {
+            buttonRow {
                 action("Sbatti la palpebra", "PLAY BLINK")
                 if controller.lid?.valid == true {
                     Button("Palpebra al 50%") { Task { await controller.move(axis: 2, percentage: 50) } }
@@ -436,9 +445,9 @@ struct ControlPanel: View {
                 action("Scansione", "PLAY SCAN")
                 action("Posa neutra", "NEUTRAL")
             }.disabled(!ready || controller.armed != -2)
-            HStack {
-                action("Accendi pupilla", "LED 1")
-                action("Spegni pupilla", "LED 0")
+            buttonRow {
+                action("Accendi pupilla", "LED 0")
+                action("Spegni pupilla", "LED 1")
             }.disabled(!ready || controller.armed == nil)
         }
     }
@@ -449,12 +458,12 @@ struct ControlPanel: View {
 
     private var updates: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Aggiornamenti").font(.largeTitle.bold())
+            Text("Aggiornamenti").font(textFont(26, weight: .bold))
             Text("GitHub Releases  /  mavrizio/MONOC-04").foregroundStyle(.secondary)
             Button("Controlla aggiornamenti") { Task { await controller.checkRelease() } }
                 .disabled(controller.busy)
             if let release = controller.release {
-                Text("Release disponibile \(release.tagName)").font(.headline)
+                Text("Release disponibile \(release.tagName)").font(textFont(13, weight: .semibold))
                 Button("Scarica e apri il DMG") { Task { await controller.downloadApp() } }
                     .disabled(controller.busy || !release.isNewer(than: controller.appVersion) || release.asset("MONOC-04-macOS.dmg") == nil)
                 Button("Aggiorna ESP32-C3") { confirmUpdate = true }

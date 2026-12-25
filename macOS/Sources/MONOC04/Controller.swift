@@ -1,0 +1,226 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+struct Axis: Identifiable, Codable {
+    static let names = ["Occhio orizzontale", "Occhio verticale", "Palpebra", "Bocca", "Collo"]
+    let id: Int
+    var low = 1450
+    var center = 1500
+    var high = 1550
+    var speed = 500
+    var reversed = false
+    var saved = false
+
+    var valid: Bool { low >= 700 && low < center && center < high && high <= 2300 && (100...2500).contains(speed) }
+    var name: String { Self.names[id] }
+}
+
+@MainActor
+final class Controller: ObservableObject {
+    @Published var axes = Axis.names.indices.map { Axis(id: $0) }
+    @Published var ports: [String] = []
+    @Published var selectedPort = ""
+    @Published var version: String?
+    @Published var pcaReady = false
+    @Published var armed: Int?
+    @Published var status = "Collega MONOC al Mac tramite USB."
+    @Published var busy = false
+    @Published var progress: Double?
+    @Published var release: Release?
+
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    private let serial = SerialLink()
+    private var heartbeat: Task<Void, Never>?
+    private var transferring = false
+
+    func refresh() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
+        ports = names.filter { $0.hasPrefix("cu.usb") || $0.hasPrefix("cu.wchusb") }.sorted().map { "/dev/" + $0 }
+        if !ports.contains(selectedPort) { selectedPort = ports.first ?? "" }
+    }
+
+    func connect() async {
+        let path = selectedPort
+        await perform {
+            try await serial.openPort(path)
+            do {
+                try await readInfo()
+                status = pcaReady ? "MONOC connesso. Uscite disabilitate." : "MONOC connesso. PCA9685 assente o non disponibile."
+                startHeartbeat()
+            } catch {
+                await serial.closePort()
+                throw error
+            }
+        }
+    }
+
+    private func readInfo() async throws {
+        let lines = try await serial.request("INFO")
+        let header = lines.first?.split(separator: " ") ?? []
+        guard header.count == 4, header[0] == "MONOC04", header[2] == "1", lines.count == 6 else {
+            throw MonocError.message("Dispositivo o protocollo non riconosciuto.")
+        }
+        var readings: [Int: Axis] = [:]
+        for line in lines.dropFirst() {
+            if let axis = parseAxis(line) { readings[axis.id] = axis }
+        }
+        guard readings.count == 5 else { throw MonocError.message("Calibrazione ricevuta incompleta.") }
+        axes = readings.values.sorted { $0.id < $1.id }
+        version = String(header[1])
+        pcaReady = header[3] == "1"
+    }
+
+    private func parseAxis(_ line: String) -> Axis? {
+        let fields = line.split(separator: " ")
+        guard fields.first == "AXIS", fields.count == 8 else { return nil }
+        let n = fields.dropFirst().compactMap { Int($0) }
+        guard n.count == 7, axes.indices.contains(n[0]) else { return nil }
+        let axis = Axis(id: n[0], low: n[1], center: n[2], high: n[3], speed: n[4], reversed: n[5] == 1, saved: n[6] == 1)
+        return axis.valid ? axis : nil
+    }
+
+    func disconnect() async {
+        await perform {
+            if version != nil { _ = try? await serial.request("STOP") }
+            await clearConnection()
+            status = "Disconnesso."
+        }
+    }
+
+    private func clearConnection() async {
+        heartbeat?.cancel()
+        heartbeat = nil
+        await serial.closePort()
+        version = nil
+        armed = nil
+        pcaReady = false
+    }
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self else { return }
+                if transferring { continue }
+                do {
+                    _ = try await serial.request("PING", timeout: 0.6)
+                } catch {
+                    if busy || Task.isCancelled { continue }
+                    status = "Connessione interrotta. Il firmware disabilita le uscite."
+                    await clearConnection()
+                }
+            }
+        }
+    }
+
+    func send(_ command: String, armState: Int? = nil, stops: Bool = false) async {
+        await perform {
+            _ = try await serial.request(command)
+            if stops { armed = nil }
+            if let armState { armed = armState }
+            status = stops ? "Uscite disabilitate." : "Comando eseguito."
+        }
+    }
+
+    func save(_ axis: Axis) async {
+        await perform {
+            guard axis.valid else { throw MonocError.message("Controlla limiti, centro e velocità.") }
+            let response = try await serial.request("CAL \(axis.id) \(axis.low) \(axis.center) \(axis.high) \(axis.speed) \(axis.reversed ? 1 : 0)")
+            guard let first = response.first, let saved = parseAxis(first), saved.id == axis.id else {
+                throw MonocError.message("Salvataggio non confermato.")
+            }
+            axes[axis.id] = saved
+            status = "Calibrazione salvata nel C3."
+        }
+    }
+
+    func checkRelease() async {
+        await perform {
+            release = try await Release.latest()
+            status = "Release pubblica \(release?.tagName ?? "") verificata su GitHub."
+        }
+    }
+
+    func downloadApp() async {
+        await perform {
+            guard let release, release.isNewer(than: appVersion),
+                  let asset = release.asset("MONOC-04-macOS.dmg") else { return }
+            let data = try await asset.download(maximumSize: 128 * 1024 * 1024)
+            let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let destination = directory.appendingPathComponent("MONOC-04-\(release.tagName)-macOS.dmg")
+            try data.write(to: destination, options: .withoutOverwriting)
+            guard NSWorkspace.shared.open(destination) else {
+                throw MonocError.message("DMG salvato in Download. Apertura automatica fallita.")
+            }
+            status = "DMG aperto. Installa la nuova app dal disco."
+        }
+    }
+
+    func updateFirmware() async {
+        await perform {
+            guard let version, let release, release.isNewer(than: version),
+                  let asset = release.asset("MONOC-04-esp32c3.bin") else { return }
+            armed = nil
+            _ = try await serial.request("STOP")
+            let data = try await asset.download(maximumSize: 0x140000)
+            guard data.count > 23, data[0] == 0xe9, data[12] == 5, data[13] == 0 else {
+                throw MonocError.message("Il file non è un'immagine applicativa ESP32-C3.")
+            }
+            try await readInfo()
+            let directory = URL.applicationSupportDirectory.appendingPathComponent("MONOC-04", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let backup = directory.appendingPathComponent("calibrazione-\(UUID().uuidString).json")
+            try encoder.encode(axes).write(to: backup, options: .atomic)
+            progress = 0
+            transferring = true
+            defer {
+                progress = nil
+                transferring = false
+            }
+            do {
+                _ = try await serial.request("UPDATE \(data.count)", timeout: 20)
+                for offset in stride(from: 0, to: data.count, by: 256) {
+                    let end = min(offset + 256, data.count)
+                    let chunk = data[offset..<end].map { String(format: "%02x", $0) }.joined()
+                    _ = try await serial.request("DATA " + chunk, timeout: 5)
+                    progress = Double(end) / Double(data.count)
+                }
+                _ = try await serial.request("END", timeout: 10)
+            } catch {
+                _ = try? await serial.request("STOP")
+                await clearConnection()
+                throw error
+            }
+            let previousPort = selectedPort
+            await clearConnection()
+            for _ in 0..<12 {
+                try await Task.sleep(for: .milliseconds(750))
+                do {
+                    try await serial.openPort(previousPort)
+                    try await readInfo()
+                    startHeartbeat()
+                    status = self.version == String(release.tagName.dropFirst())
+                        ? "Firmware \(self.version ?? "") verificato dopo il riavvio."
+                        : "MONOC riconnesso con firmware \(self.version ?? "")."
+                    return
+                } catch {
+                    await serial.closePort()
+                }
+            }
+            refresh()
+            status = "Scrittura confermata. Ricollega MONOC per verificare la versione avviata."
+        }
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { try await action() }
+        catch { status = error.localizedDescription }
+    }
+}

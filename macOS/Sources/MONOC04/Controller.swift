@@ -84,7 +84,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.7"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.8"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false

@@ -51,6 +51,31 @@ struct MonocApp: App {
     }
 }
 
+private struct TextSizedButtonStyle: ButtonStyle {
+    let font: Font
+    var prominent = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        configuration.label
+            .font(font)
+            .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background {
+                if prominent {
+                    shape.fill(.tint)
+                } else {
+                    shape.fill(.white.opacity(configuration.isPressed ? 0.18 : 0.08))
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(0.13)) }
+            .opacity(isEnabled ? (configuration.isPressed && prominent ? 0.8 : 1) : 0.5)
+            .contentShape(shape)
+    }
+}
+
 struct ControlPanel: View {
     @ObservedObject var controller: Controller
     let textZoom: Int
@@ -80,6 +105,7 @@ struct ControlPanel: View {
             HStack(content: content)
             VStack(alignment: .leading, content: content)
         }
+        .buttonStyle(TextSizedButtonStyle(font: textFont(13)))
     }
 
     private func iconLabel(_ title: String, icon: String) -> some View {
@@ -231,7 +257,7 @@ struct ControlPanel: View {
             Button("STOP", role: .destructive) {
                 Task { await controller.send("STOP", stops: true) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(TextSizedButtonStyle(font: textFont(13, weight: .semibold), prominent: true))
             .tint(accent)
             .keyboardShortcut(.escape, modifiers: [])
             .disabled(controller.version == nil || controller.busy)
@@ -432,7 +458,8 @@ struct ControlPanel: View {
             Button("Abilita tutti gli assi") {
                 armAll = true
                 confirmArm = true
-            }.disabled(!ready || controller.armed != nil || !controller.axes.allSatisfy { axis in
+            }.buttonStyle(TextSizedButtonStyle(font: textFont(13)))
+            .disabled(!ready || controller.armed != nil || !controller.axes.allSatisfy { axis in
                 if axis.id == 2, let lid = controller.lid { return lid.valid }
                 return axis.saved
             })

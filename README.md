@@ -16,7 +16,7 @@ Il riferimento meccanico è il [progetto animatronico di JON-A-TRON](https://www
 
 1. Controlla lo schema con alimentazione servo scollegata.
 2. Compila il firmware con `pio run -d firmware`. Per il primo caricamento usa `pio run -d firmware -t upload --upload-port /dev/cu.usbmodemXXXX` sostituendo la porta con quella del C3.
-3. Per provare l’app in sviluppo usa `swift run --package-path macOS`. Per creare il DMG universale usa `./scripts/package-macos.sh 0.1.0`.
+3. Per provare l’app in sviluppo usa `swift run --package-path macOS`. Usa `./scripts/package-macos.sh` per aggiornare il DMG universale e la copia avviabile `dist/MONOC-04.app`. Puoi aprire quella copia direttamente dal Finder.
 4. Connetti l’app, verifica che riconosca il PCA9685 e calibra un asse alla volta. Prima di abilitare tutte le uscite, verifica le corse meccaniche e salva i cinque assi.
 
 Versione iniziale di banco. Verifiche da fare su MONOC montato: modello e corsa dei servo, livello del segnale, assorbimenti, cablaggio, aggiornamento USB e recupero BOOT.

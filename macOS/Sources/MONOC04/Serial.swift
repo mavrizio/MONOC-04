@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import IOKit
 
 enum MonocError: LocalizedError {
     case message(String)
@@ -12,6 +13,10 @@ enum MonocError: LocalizedError {
 }
 
 actor SerialLink {
+    // Darwin defines TIOCMSET with _IOW('t', 109, int).
+    private static let setModemLines: UInt = 0x8004_746D
+    private static let rts: Int32 = 0x004
+
     private var descriptor: Int32 = -1
     private var pending = Data()
 
@@ -26,19 +31,74 @@ actor SerialLink {
         }
         cfmakeraw(&config)
         config.c_cflag |= tcflag_t(CLOCAL | CREAD)
+        config.c_cflag &= ~tcflag_t(HUPCL | CRTSCTS | CDTR_IFLOW | CDSR_OFLOW | CCAR_OFLOW | MDMBUF)
         cfsetspeed(&config, speed_t(B115200))
         guard tcsetattr(fd, TCSANOW, &config) == 0 else {
             Darwin.close(fd)
             throw MonocError.message("Configurazione seriale fallita.")
         }
-        tcflush(fd, TCIOFLUSH)
         descriptor = fd
+        if Self.isEspressifNativeUSB(path) {
+            do {
+                try modemLines(0)
+            } catch {
+                closePort()
+                throw error
+            }
+        }
+        discardInput()
     }
 
     func closePort() {
         if descriptor >= 0 { Darwin.close(descriptor) }
         descriptor = -1
         pending.removeAll()
+    }
+
+    func discardInput() {
+        pending.removeAll()
+        if descriptor >= 0 { tcflush(descriptor, TCIFLUSH) }
+    }
+
+    func resetNativeUSB(_ path: String) async throws {
+        guard Self.isEspressifNativeUSB(path) else {
+            throw MonocError.message("Reset USB disponibile solo per la porta USB nativa Espressif.")
+        }
+        try openPort(path)
+        defer { closePort() }
+        // USB Serial/JTAG: RTS asserted with DTR clear resets into normal boot.
+        try modemLines(Self.rts)
+        defer { try? modemLines(0) }
+        try await Task.sleep(for: .milliseconds(200))
+        try modemLines(0)
+    }
+
+    private func modemLines(_ value: Int32) throws {
+        var lines = value
+        let result = withUnsafeMutablePointer(to: &lines) { ioctl(descriptor, Self.setModemLines, $0) }
+        if result != 0 {
+            throw MonocError.message("macOS non ha accettato il comando DTR/RTS.")
+        }
+    }
+
+    nonisolated static func isEspressifNativeUSB(_ path: String) -> Bool {
+        guard let matching = IOServiceMatching("IOSerialBSDClient") else { return false }
+        var services: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &services) == KERN_SUCCESS else {
+            return false
+        }
+        defer { IOObjectRelease(services) }
+        while case let service = IOIteratorNext(services), service != 0 {
+            defer { IOObjectRelease(service) }
+            let dialout = IORegistryEntryCreateCFProperty(service, "IOCalloutDevice" as CFString, kCFAllocatorDefault, 0)
+            guard dialout?.takeRetainedValue() as? String == path else { continue }
+            let flags = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+            func usbID(_ key: String) -> Int? {
+                IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, kCFAllocatorDefault, flags) as? Int
+            }
+            return usbID("idVendor") == 0x303A && usbID("idProduct") == 0x1001
+        }
+        return false
     }
 
     func request(_ command: String, timeout: TimeInterval = 2) throws -> [String] {

@@ -2,20 +2,21 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${1:-0.1.0}"
+version="${1:-$(sed -nE 's/^constexpr char VERSION\[\] = "([0-9.]+)";/\1/p' "$root/firmware/src/main.cpp")}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Versione attesa: major.minor.patch" >&2
     exit 1
 fi
 
-stage="$(mktemp -d)"
+output="$root/dist"
+mkdir -p "$output"
+stage="$(mktemp -d "$output/.package.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$stage/ModuleCache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
 mkdir -p "$CLANG_MODULE_CACHE_PATH"
 app="$stage/MONOC-04.app"
-output="$root/dist"
-mkdir -p "$app/Contents/MacOS" "$output"
+mkdir -p "$app/Contents/MacOS"
 for arch in arm64 x86_64; do
     xcrun swiftc -O -swift-version 5 -target "$arch-apple-macosx14.0" \
         "$root"/macOS/Sources/MONOC04/*.swift -o "$stage/MONOC04-$arch"
@@ -54,3 +55,16 @@ if [[ -n "${MONOC_NOTARY_PROFILE:-}" ]]; then
     xcrun notarytool submit "$output/MONOC-04-macOS.dmg" --keychain-profile "$MONOC_NOTARY_PROFILE" --wait
     xcrun stapler staple "$output/MONOC-04-macOS.dmg"
 fi
+
+local_app="$output/MONOC-04.app"
+previous_app="$stage/previous.app"
+if [[ -e "$local_app" || -L "$local_app" ]]; then
+    mv "$local_app" "$previous_app"
+fi
+if ! mv "$stage/image/MONOC-04.app" "$local_app"; then
+    if [[ -e "$previous_app" || -L "$previous_app" ]]; then
+        mv "$previous_app" "$local_app"
+    fi
+    exit 1
+fi
+printf 'App locale: %s\n' "$local_app"

@@ -84,7 +84,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.2"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.3"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -98,20 +98,54 @@ final class Controller: ObservableObject {
     func connect() async {
         let path = selectedPort
         await perform {
+            // An exclusive-open failure can mean another terminal owns the port.
             try await serial.openPort(path)
             do {
-                try await readInfo()
-                status = pcaReady ? "MONOC connesso. Uscite disabilitate." : "MONOC connesso. PCA9685 assente o non disponibile."
-                startHeartbeat()
+                try await probeFirmware()
             } catch {
                 await serial.closePort()
-                throw error
+                guard SerialLink.isEspressifNativeUSB(path) else { throw error }
+                status = "Il C3 non risponde. Tento un riavvio via USB."
+                try await serial.resetNativeUSB(path)
+                try await waitForFirmware(on: path, recoverOnce: false)
+            }
+            status = pcaReady ? "MONOC connesso. Uscite disabilitate." : "MONOC connesso. PCA9685 assente o non disponibile."
+            startHeartbeat()
+        }
+    }
+
+    private func probeFirmware() async throws {
+        for attempt in 0..<3 {
+            try await Task.sleep(for: .milliseconds(attempt == 0 ? 300 : 180))
+            await serial.discardInput()
+            do {
+                try await readInfo(timeout: 0.7)
+                return
+            } catch {
+                if attempt == 2 { throw error }
             }
         }
     }
 
-    private func readInfo() async throws {
-        let lines = try await serial.request("INFO")
+    private func waitForFirmware(on port: String, recoverOnce: Bool) async throws {
+        for attempt in 0..<8 {
+            try await Task.sleep(for: .milliseconds(500))
+            do {
+                try await serial.openPort(port)
+                try await probeFirmware()
+                return
+            } catch {
+                await serial.closePort()
+                if attempt == 2, recoverOnce, SerialLink.isEspressifNativeUSB(port) {
+                    try? await serial.resetNativeUSB(port)
+                }
+            }
+        }
+        throw MonocError.message("Il C3 non risponde dopo il riavvio. Verifica la porta USB e riprova.")
+    }
+
+    private func readInfo(timeout: TimeInterval = 2) async throws {
+        let lines = try await serial.request("INFO", timeout: timeout)
         let header = lines.first?.split(separator: " ") ?? []
         guard header.count == 4, header[0] == "MONOC04", header[2] == "1", lines.count == 6 else {
             throw MonocError.message("Dispositivo o protocollo non riconosciuto.")
@@ -333,23 +367,16 @@ final class Controller: ObservableObject {
         }
         firmwareUpdate?.phase = .reconnecting
         await clearConnection()
-        for _ in 0..<12 {
-            try await Task.sleep(for: .milliseconds(750))
-            do {
-                try await serial.openPort(port)
-                try await readInfo()
-            } catch {
-                await serial.closePort()
-                continue
-            }
-            startHeartbeat()
-            guard version == expectedVersion else {
-                throw MonocError.message("Il C3 è ripartito con il firmware \(version ?? "sconosciuto"). Versione attesa \(expectedVersion).")
-            }
-            return
+        do {
+            try await waitForFirmware(on: port, recoverOnce: true)
+        } catch {
+            refresh()
+            throw MonocError.message("Scrittura confermata. Il C3 non risponde dopo il riavvio. Ricollega MONOC per verificare la versione avviata.")
         }
-        refresh()
-        throw MonocError.message("Scrittura confermata. Ricollega MONOC per verificare la versione avviata.")
+        startHeartbeat()
+        guard version == expectedVersion else {
+            throw MonocError.message("Il C3 è ripartito con il firmware \(version ?? "sconosciuto"). Versione attesa \(expectedVersion).")
+        }
     }
 
     private func perform(_ action: () async throws -> Void) async {

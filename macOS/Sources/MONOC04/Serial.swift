@@ -64,7 +64,7 @@ actor SerialLink {
                 pending.removeSubrange(...end)
                 if line == "OK" { return reply }
                 if line == "ERR" { throw MonocError.message("Comando rifiutato dal firmware.") }
-                if line.hasPrefix("MONOC04 ") || line.hasPrefix("AXIS ") { reply.append(line) }
+                if line.hasPrefix("MONOC04 ") || line.hasPrefix("AXIS ") || line.hasPrefix("LID ") { reply.append(line) }
             }
             try ready(Int16(POLLIN), deadline: deadline)
             var buffer = [UInt8](repeating: 0, count: 512)

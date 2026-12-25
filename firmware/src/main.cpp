@@ -3,10 +3,11 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.1.0";
+constexpr char VERSION[] = "0.2.0";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
+constexpr int LID = 2;
 constexpr uint32_t LEASE_MS = 1800;
 constexpr uint32_t UPDATE_TIMEOUT_MS = 15000;
 
@@ -14,7 +15,28 @@ struct Limits {
     uint16_t low, center, high, speed, reverse;
 };
 
+struct LidLimits {
+    uint16_t closed, open;
+};
+
 Preferences preferences;
+LidLimits lid{0, 0};
+
+bool validLid(int closed, int open) {
+    return closed >= 700 && closed <= 2300 && open >= 700 && open <= 2300 && closed != open;
+}
+
+bool lidReady() {
+    return validLid(lid.closed, lid.open);
+}
+
+int lidPosition(int percent) {
+    return (lid.closed * (100 - percent) + lid.open * percent + 50) / 100;
+}
+
+void lidInfo() {
+    Serial.printf("LID %u %u\n", lid.closed, lid.open);
+}
 Limits limits[AXES];
 bool calibrated[AXES]{};
 int current[AXES], target[AXES];
@@ -69,12 +91,16 @@ int position(int axis, int percent) {
     return c.center + (percent >= 0 ? c.high - c.center : c.center - c.low) * percent / 100;
 }
 
+int neutral(int axis) {
+    return axis == LID && lidReady() ? lid.open : limits[axis].center;
+}
+
 bool arm(int axis) {
     disableOutputs();
     if (!healthy) return false;
     for (int i = 0; i < AXES; ++i) {
-        if (axis == -2 && !calibrated[i]) return false;
-        current[i] = target[i] = limits[i].center;
+        if (axis == -2 && (i == LID ? !lidReady() : !calibrated[i])) return false;
+        current[i] = target[i] = neutral(i);
     }
     activeAxis = axis;
     digitalWrite(OE, LOW);
@@ -95,6 +121,10 @@ bool command(char *input) {
         return true;
     }
     if (!strcmp(input, "PING")) return true;
+    if (!strcmp(input, "LIDINFO")) {
+        lidInfo();
+        return true;
+    }
     if (!strcmp(input, "STOP")) {
         disableOutputs();
         if (updating) Update.abort();
@@ -125,6 +155,20 @@ bool command(char *input) {
         return updating;
     }
     if (!healthy) return false;
+    if (sscanf(input, "LIDCAL %d %d%n", &a, &b, &consumed) == 2 &&
+        !input[consumed] && activeAxis == -1 && validLid(a, b)) {
+        LidLimits value{uint16_t(a), uint16_t(b)};
+        if (preferences.putBytes("lid", &value, sizeof(value)) != sizeof(value)) return false;
+        lid = value;
+        lidInfo();
+        return true;
+    }
+    if (sscanf(input, "LIDMOVE %d%n", &a, &consumed) == 1 && !input[consumed] &&
+        a >= 0 && a <= 100 && lidReady() && (activeAxis == LID || activeAxis == -2)) {
+        animation = 0;
+        target[LID] = lidPosition(a);
+        return true;
+    }
     if (!strcmp(input, "ARM ALL")) return arm(-2);
     if (sscanf(input, "ARM %d%n", &a, &consumed) == 1 && !input[consumed] && a >= 0 && a < AXES) return arm(a);
     if (sscanf(input, "CAL %d %d %d %d %d %d%n", &a, &b, &c, &d, &e, &f, &consumed) == 6 &&
@@ -139,6 +183,7 @@ bool command(char *input) {
     }
     if (sscanf(input, "MOVE %d %d%n", &a, &b, &consumed) == 2 && !input[consumed] &&
         a >= 0 && a < AXES && b >= -100 && b <= 100 && (activeAxis == a || activeAxis == -2)) {
+        if (a == LID && lidReady()) return false;
         animation = 0;
         target[a] = position(a, b);
         return true;
@@ -152,11 +197,11 @@ bool command(char *input) {
     }
     if (!strcmp(input, "NEUTRAL") && activeAxis != -1) {
         animation = 0;
-        for (int i = 0; i < AXES; ++i) target[i] = limits[i].center;
+        for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
         return true;
     }
     if (activeAxis == -2 && (!strcmp(input, "PLAY BLINK") || !strcmp(input, "PLAY SCAN"))) {
-        for (int i = 0; i < AXES; ++i) target[i] = limits[i].center;
+        for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
         animation = input[5] == 'B' ? 1 : 2;
         animationStarted = millis();
         return true;
@@ -184,6 +229,12 @@ void setup() {
             limits[i] = value;
             calibrated[i] = true;
         }
+    }
+    LidLimits value{};
+    if (preferences.getBytesLength("lid") == sizeof(value) &&
+        preferences.getBytes("lid", &value, sizeof(value)) == sizeof(value) &&
+        validLid(value.closed, value.open)) {
+        lid = value;
     }
 }
 
@@ -221,8 +272,12 @@ void loop() {
     tick = now;
     uint32_t elapsed = now - animationStarted;
     if (animation == 1) {
-        target[2] = position(2, elapsed < 400 ? 85 : 0);
-        if (elapsed >= 800) animation = 0;
+        if (target[LID] == lid.open && current[LID] != lid.closed) {
+            target[LID] = lid.closed;
+        } else if (current[LID] == lid.closed) {
+            target[LID] = lid.open;
+            animation = 0;
+        }
     } else if (animation == 2) {
         int phase = elapsed < 900 ? -55 : elapsed < 2300 ? 55 : 0;
         target[0] = position(0, phase);

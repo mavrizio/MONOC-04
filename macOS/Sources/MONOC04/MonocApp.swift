@@ -14,6 +14,8 @@ struct ControlPanel: View {
     @State private var section = "Calibrazione"
     @State private var selected = 0
     @State private var draft = Axis(id: 0)
+    @State private var lidDraft = LidLimits()
+    @State private var showLidSearchLimits = false
     @State private var position = 0.0
     @State private var confirmUpdate = false
     @State private var confirmArm = false
@@ -51,19 +53,26 @@ struct ControlPanel: View {
         .onAppear { controller.refresh() }
         .onChange(of: selected) { _, value in
             draft = controller.axes[value]
-            position = 0
+            showLidSearchLimits = false
+            position = value == 2 && controller.lid?.valid == true ? 100 : 0
+        }
+        .onChange(of: controller.lid) { _, value in
+            lidDraft = value ?? LidLimits()
+            if selected == 2 { position = value?.valid == true ? 100 : 0 }
         }
         .onChange(of: controller.axes.map { "\($0.low)/\($0.center)/\($0.high)/\($0.speed)/\($0.reversed)/\($0.saved)" }) {
             draft = controller.axes[selected]
         }
         .confirmationDialog("Abilitare il movimento?", isPresented: $confirmArm) {
             Button("Abilita") {
-                position = 0
+                position = selected == 2 && controller.lid?.valid == true ? 100 : 0
                 let axis = selected
                 Task { await controller.send(armAll ? "ARM ALL" : "ARM \(axis)", armState: armAll ? -2 : axis) }
             }
         } message: {
-            Text("All’abilitazione i servo attivi ricevono subito il comando di centro.")
+            Text(controller.lid?.valid == true && (armAll || selected == 2)
+                ? "All’abilitazione la palpebra va in posizione aperta."
+                : "All’abilitazione i servo attivi ricevono subito il comando di centro.")
         }
         .confirmationDialog("Aggiornare il firmware di MONOC?", isPresented: $confirmUpdate) {
             Button("Aggiorna firmware") { Task { await controller.updateFirmware() } }
@@ -150,7 +159,9 @@ struct ControlPanel: View {
 
     @ViewBuilder private var pane: some View {
         switch section {
-        case "Calibrazione": calibration
+        case "Calibrazione":
+            if selected == 2 && controller.lid != nil && !showLidSearchLimits { eyelid }
+            else { calibration }
         case "Animazioni": animations
         default: updates
         }
@@ -167,6 +178,9 @@ struct ControlPanel: View {
                 number("Velocità · µs/s", $draft.speed)
             }
             Toggle("Inverti verso", isOn: $draft.reversed)
+            if showLidSearchLimits {
+                Button("Torna ai finecorsa della palpebra") { showLidSearchLimits = false }
+            }
             Button("Salva nel C3") {
                 let value = draft
                 Task { await controller.save(value) }
@@ -196,6 +210,69 @@ struct ControlPanel: View {
         }
     }
 
+    private var eyelid: some View {
+        let normalized = controller.lid?.valid == true
+        let canMove = ready && (controller.armed == 2 || (normalized && controller.armed == -2))
+        return VStack(alignment: .leading, spacing: 16) {
+            Text("Palpebra").font(.largeTitle.bold())
+            Text("PCA9685  /  CANALE 2").font(.system(.caption, design: .monospaced)).foregroundStyle(accent)
+            HStack(spacing: 14) {
+                number("Chiusa · µs", $lidDraft.closed)
+                number("Aperta · µs", $lidDraft.open)
+            }
+            Button("Salva nel C3") {
+                let limits = lidDraft
+                Task { await controller.saveLid(limits) }
+            }
+            .disabled(!ready || controller.armed != nil || !lidDraft.valid)
+            Divider()
+            HStack {
+                Text(normalized ? "Apertura" : "Ricerca finecorsa").font(.headline)
+                Spacer()
+                Text(normalized ? "\(Int(position))%" : "\(Int(position))% · \(controller.axes[2].pulse(at: Int(position))) µs")
+                    .monospacedDigit()
+            }
+            Slider(value: $position, in: (normalized ? 0.0 : -100.0)...100, step: 1) { editing in
+                if !editing { moveLid(Int(position)) }
+            }
+            .disabled(!canMove)
+            HStack {
+                Button("Abilita palpebra") {
+                    armAll = false
+                    confirmArm = true
+                }.disabled(!ready || controller.armed != nil)
+                if normalized {
+                    ForEach([0, 50, 100], id: \.self) { value in
+                        Button("\(value)%") {
+                            position = Double(value)
+                            moveLid(value)
+                        }.disabled(!canMove)
+                    }
+                } else {
+                    Button("Limiti di ricerca") { showLidSearchLimits = true }
+                        .disabled(controller.armed != nil)
+                    Button("Usa come chiusa") {
+                        lidDraft.closed = controller.axes[2].pulse(at: Int(position))
+                    }.disabled(!canMove)
+                    Button("Usa come aperta") {
+                        lidDraft.open = controller.axes[2].pulse(at: Int(position))
+                    }.disabled(!canMove)
+                }
+            }
+            Text(normalized ? "0% chiusa · 50% socchiusa · 100% aperta"
+                : "Prova i due finecorsa, memorizzali, poi premi STOP e salva.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func moveLid(_ value: Int) {
+        if controller.lid?.valid == true {
+            Task { await controller.send("LIDMOVE \(value)") }
+        } else {
+            move(value)
+        }
+    }
+
     private func move(_ value: Int) {
         let axis = selected
         Task { await controller.send("MOVE \(axis) \(value)") }
@@ -218,10 +295,14 @@ struct ControlPanel: View {
             Button("Abilita tutti gli assi") {
                 armAll = true
                 confirmArm = true
-            }.disabled(!ready || controller.armed != nil || !controller.axes.allSatisfy(\.saved))
+            }.disabled(!ready || controller.armed != nil || !controller.axes.allSatisfy { axis in
+                if axis.id == 2, let lid = controller.lid { return lid.valid }
+                return axis.saved
+            })
             Divider()
             HStack {
                 action("Sbatti la palpebra", "PLAY BLINK")
+                if controller.lid?.valid == true { action("Palpebra al 50%", "LIDMOVE 50") }
                 action("Scansione", "PLAY SCAN")
                 action("Posa neutra", "NEUTRAL")
             }.disabled(!ready || controller.armed != -2)

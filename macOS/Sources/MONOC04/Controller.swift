@@ -14,11 +14,24 @@ struct Axis: Identifiable, Codable {
 
     var valid: Bool { low >= 700 && low < center && center < high && high <= 2300 && (100...2500).contains(speed) }
     var name: String { Self.names[id] }
+
+    func pulse(at percentage: Int) -> Int {
+        let value = reversed ? -percentage : percentage
+        return center + (value >= 0 ? high - center : center - low) * value / 100
+    }
+}
+
+struct LidLimits: Codable, Equatable {
+    var closed = 0
+    var open = 0
+
+    var valid: Bool { (700...2300).contains(closed) && (700...2300).contains(open) && closed != open }
 }
 
 @MainActor
 final class Controller: ObservableObject {
     @Published var axes = Axis.names.indices.map { Axis(id: $0) }
+    @Published var lid: LidLimits?
     @Published var ports: [String] = []
     @Published var selectedPort = ""
     @Published var version: String?
@@ -29,7 +42,7 @@ final class Controller: ObservableObject {
     @Published var progress: Double?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -66,9 +79,19 @@ final class Controller: ObservableObject {
             if let axis = parseAxis(line) { readings[axis.id] = axis }
         }
         guard readings.count == 5 else { throw MonocError.message("Calibrazione ricevuta incompleta.") }
+        let response = try? await serial.request("LIDINFO")
+        lid = response?.first.flatMap(parseLid)
         axes = readings.values.sorted { $0.id < $1.id }
         version = String(header[1])
         pcaReady = header[3] == "1"
+    }
+
+    private func parseLid(_ line: String) -> LidLimits? {
+        let fields = line.split(separator: " ")
+        guard fields.count == 3, fields[0] == "LID",
+              let closed = Int(fields[1]), let open = Int(fields[2]) else { return nil }
+        let limits = LidLimits(closed: closed, open: open)
+        return limits.valid || (closed == 0 && open == 0) ? limits : nil
     }
 
     private func parseAxis(_ line: String) -> Axis? {
@@ -92,6 +115,7 @@ final class Controller: ObservableObject {
         heartbeat?.cancel()
         heartbeat = nil
         await serial.closePort()
+        lid = nil
         version = nil
         armed = nil
         pcaReady = false
@@ -136,6 +160,18 @@ final class Controller: ObservableObject {
         }
     }
 
+    func saveLid(_ limits: LidLimits) async {
+        await perform {
+            guard limits.valid else { throw MonocError.message("Imposta due posizioni distinte per la palpebra.") }
+            let response = try await serial.request("LIDCAL \(limits.closed) \(limits.open)")
+            guard response.first.flatMap(parseLid) == limits else {
+                throw MonocError.message("Salvataggio della palpebra non confermato.")
+            }
+            lid = limits
+            status = "Palpebra salvata. 0% chiusa, 100% aperta."
+        }
+    }
+
     func checkRelease() async {
         await perform {
             release = try await Release.latest()
@@ -174,7 +210,15 @@ final class Controller: ObservableObject {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let backup = directory.appendingPathComponent("calibrazione-\(UUID().uuidString).json")
-            try encoder.encode(axes).write(to: backup, options: .atomic)
+            if let lid {
+                struct CalibrationBackup: Encodable {
+                    let axes: [Axis]
+                    let lid: LidLimits
+                }
+                try encoder.encode(CalibrationBackup(axes: axes, lid: lid)).write(to: backup, options: .atomic)
+            } else {
+                try encoder.encode(axes).write(to: backup, options: .atomic)
+            }
             progress = 0
             transferring = true
             defer {

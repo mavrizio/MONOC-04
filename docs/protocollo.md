@@ -10,8 +10,11 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `ARM indice` | Abilita un asse al centro per il collaudo. |
 | `ARM ALL` | Abilita tutti gli assi al centro dopo aver verificato le cinque calibrazioni. |
 | `CAL indice minimo centro massimo velocità invertito` | Salva la calibrazione in NVS con uscite bloccate. Impulsi in µs, velocità in µs/s, inversione 0 o 1. |
-| `MOVE indice percentuale` | Porta un asse abilitato alla posizione da −100 a +100. |
-| `NEUTRAL` | Riporta gli assi attivi al centro. |
+| `MOVE indice percentuale` | Porta un asse abilitato alla posizione da −100 a +100. Per l'asse 2 è disponibile durante la ricerca dei finecorsa, prima di salvare la calibrazione dedicata. |
+| `LIDINFO` | Restituisce `LID chiusa aperta` in µs. `LID 0 0` indica una palpebra ancora da calibrare. Disponibile dal firmware 0.2.0. |
+| `LIDCAL chiusa aperta` | Salva i due impulsi in µs con le uscite disabilitate. Accetta anche un impulso di chiusura maggiore dell'impulso di apertura. |
+| `LIDMOVE apertura` | Sposta la palpebra abilitata da 0% chiusa a 100% aperta. |
+| `NEUTRAL` | Riporta gli assi attivi al centro e la palpebra calibrata alla posizione aperta. |
 | `PLAY BLINK`, `PLAY SCAN` | Avvia un’animazione quando tutti gli assi sono abilitati. |
 | `LED 0`, `LED 1` | Spegne o accende la pupilla con almeno un asse abilitato. |
 | `UPDATE byte` | Disabilita le uscite e apre lo slot applicativo inattivo. |

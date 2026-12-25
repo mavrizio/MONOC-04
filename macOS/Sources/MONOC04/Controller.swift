@@ -84,7 +84,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.4"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.5"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -352,8 +352,10 @@ final class Controller: ObservableObject {
         do {
             _ = try await serial.request("UPDATE \(data.count)", timeout: 20)
             firmwareUpdate?.phase = .transferring(sent: 0, total: data.count)
-            for offset in stride(from: 0, to: data.count, by: 256) {
-                let end = min(offset + 256, data.count)
+            // Older firmware uses a 256-byte USB CDC receive queue. Hex doubles the payload.
+            let chunkSize = 96
+            for offset in stride(from: 0, to: data.count, by: chunkSize) {
+                let end = min(offset + chunkSize, data.count)
                 let chunk = data[offset..<end].map { String(format: "%02x", $0) }.joined()
                 _ = try await serial.request("DATA " + chunk, timeout: 5)
                 firmwareUpdate?.phase = .transferring(sent: end, total: data.count)

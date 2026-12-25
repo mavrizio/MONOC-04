@@ -84,10 +84,11 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.5"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.6"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
+    private var quitting = false
 
     func refresh() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
@@ -185,6 +186,17 @@ final class Controller: ObservableObject {
             await clearConnection()
             status = "Disconnesso."
         }
+    }
+
+    func prepareToQuit() async {
+        quitting = true
+        // Let an active transfer finish before closing the port during app termination.
+        while busy {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        heartbeat?.cancel()
+        if version != nil { _ = try? await serial.request("STOP", timeout: 0.6) }
+        await clearConnection()
     }
 
     private func clearConnection() async {
@@ -382,7 +394,7 @@ final class Controller: ObservableObject {
     }
 
     private func perform(_ action: () async throws -> Void) async {
-        guard !busy else { return }
+        guard !busy, !quitting else { return }
         busy = true
         defer { busy = false }
         do { try await action() }

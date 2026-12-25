@@ -1,16 +1,70 @@
 import SwiftUI
 
+@MainActor
+final class MonocAppDelegate: NSObject, NSApplicationDelegate {
+    let controller = Controller()
+    private var quitting = false
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitting else { return .terminateLater }
+        quitting = true
+        Task {
+            await controller.prepareToQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
 @main
 struct MonocApp: App {
+    @NSApplicationDelegateAdaptor(MonocAppDelegate.self) private var appDelegate
+    @AppStorage("interfaceZoom") private var interfaceZoom = 100
+
+    private var scale: CGFloat { CGFloat(min(160, max(80, interfaceZoom))) / 100 }
+
     var body: some Scene {
-        WindowGroup("MONOC-04") { ControlPanel() }
-            .defaultSize(width: 940, height: 610)
-            .windowResizability(.contentMinSize)
+        Window("MONOC-04", id: "control") {
+            GeometryReader { geometry in
+                let width = max(850, geometry.size.width / scale)
+                let height = max(430, geometry.size.height / scale)
+                ScrollView([.horizontal, .vertical]) {
+                    ControlPanel(controller: appDelegate.controller)
+                        .frame(width: width, height: height)
+                        .scaleEffect(scale, anchor: .topLeading)
+                        .frame(width: width * scale, height: height * scale, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.topLeading)
+            }
+            .frame(minWidth: 850, minHeight: 575)
+        }
+        .defaultSize(width: 940, height: 610)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandMenu("Vista") {
+                Button("Ingrandisci") { changeZoom(by: 10) }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Ingrandisci (tasto =)") { changeZoom(by: 10) }
+                    .keyboardShortcut("=", modifiers: .command)
+                Button("Riduci") { changeZoom(by: -10) }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Dimensione normale") { interfaceZoom = 100 }
+                    .keyboardShortcut("0", modifiers: .command)
+            }
+        }
+    }
+
+    private func changeZoom(by amount: Int) {
+        interfaceZoom = min(160, max(80, interfaceZoom + amount))
     }
 }
 
 struct ControlPanel: View {
-    @StateObject private var controller = Controller()
+    @ObservedObject var controller: Controller
     @State private var section = "Calibrazione"
     @State private var selected = 0
     @State private var draft = Axis(id: 0)
@@ -57,7 +111,6 @@ struct ControlPanel: View {
         .background(Color(red: 0.08, green: 0.09, blue: 0.11))
         .preferredColorScheme(.dark)
         .tint(accent)
-        .frame(minWidth: 850, minHeight: 575)
         .onAppear { controller.refresh() }
         .onChange(of: selected) { _, value in
             draft = controller.axes[value]

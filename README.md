@@ -19,4 +19,6 @@ Il riferimento meccanico è il [progetto animatronico di JON-A-TRON](https://www
 3. Per provare l’app in sviluppo usa `swift run --package-path macOS`. Usa `./scripts/package-macos.sh` per aggiornare il DMG universale e la copia avviabile `dist/MONOC-04.app`. Puoi aprire quella copia direttamente dal Finder.
 4. Connetti l’app, verifica che riconosca il PCA9685 e calibra un asse alla volta. Prima di abilitare tutte le uscite, verifica le corse meccaniche e salva i cinque assi.
 
+Nel menu **Vista**, **⌘+** e **⌘−** regolano la dimensione dell’interfaccia. **⌘0** ripristina la dimensione normale. Chiudendo l’ultima finestra, l’app termina e rilascia la porta USB.
+
 Versione iniziale di banco. Verifiche da fare su MONOC montato: modello e corsa dei servo, livello del segnale, assorbimenti, cablaggio, aggiornamento USB e recupero BOOT.

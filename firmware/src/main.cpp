@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.3.1";
+constexpr char VERSION[] = "0.4.0";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -55,17 +55,27 @@ constexpr int MAX_MACRO_MS = 600000;
 struct MacroPose {
     uint32_t time;
     int16_t axes[AXES];
+    int8_t pupil;
+    uint8_t reserved;
 };
-static_assert(sizeof(MacroPose) == 16, "Persisted v1 macro pose size");
+static_assert(sizeof(MacroPose) == 16, "Persisted macro pose size");
+struct MacroRecord {
+    uint32_t version;
+    MacroPose poses[MAX_POSES];
+};
+static_assert(offsetof(MacroRecord, poses) == 4, "Persisted macro header size");
 
 Preferences macros;
 bool macroStorageReady = false;
-MacroPose stagedPoses[MAX_POSES], playingPoses[MAX_POSES];
+MacroRecord stagedMacro{};
+MacroPose playingPoses[MAX_POSES];
+bool stagedPreview = false, loopMacro = false;
 char stagedCode[16]{};
 int stagedCount = 0, expectedPoses = 0;
 int playingCount = 0, playingPose = 0;
 int segmentStart[AXES], segmentEnd[AXES];
-uint32_t segmentTick = 0, segmentTicks = 0;
+uint32_t segmentTick = 0, segmentTicks = 0, macroTime = 0;
+int lastTimelinePupil = -1;
 
 bool writePca(uint8_t address, const uint8_t *data, size_t count) {
     Wire.beginTransmission(PCA);
@@ -86,11 +96,33 @@ bool pwm(int channel, int on, int off) {
 void disableOutputs() {
     digitalWrite(OE, HIGH);
     activeAxis = -1;
+    lastTimelinePupil = -1;
     animation = 0;
     expectedPoses = 0;
     for (int i = 0; i <= AXES; ++i) {
         if (!pwm(i, 0, 4096)) healthy = false;
     }
+}
+
+bool setLedLevel(int level) {
+    if (pwm(AXES, level ? 4096 : 0, level ? 0 : 4096)) return true;
+    healthy = false;
+    disableOutputs();
+    return false;
+}
+
+bool setTimelinePupil(int pupil) {
+    if (pupil < 0 || pupil == lastTimelinePupil) return true;
+    // The pupil on MONOC is active low, like the app's LED buttons.
+    if (!setLedLevel(pupil ? 0 : 1)) return false;
+    lastTimelinePupil = pupil;
+    return true;
+}
+
+void holdPose() {
+    animation = 0;
+    expectedPoses = 0;
+    for (int i = 0; i < AXES; ++i) target[i] = current[i];
 }
 
 bool valid(int low, int center, int high, int speed, int reverse) {
@@ -134,6 +166,7 @@ bool validCode(const char *code) {
 }
 
 bool validPose(const MacroPose &pose, int index, uint32_t previousTime) {
+    if (pose.pupil < -1 || pose.pupil > 1) return false;
     if (pose.time > MAX_MACRO_MS || (index == 0 ? pose.time != 0 : pose.time <= previousTime)) return false;
     for (int i = 0; i < AXES; ++i) {
         if (pose.axes[i] < (i == LID ? 0 : -100) || pose.axes[i] > 100) return false;
@@ -165,9 +198,13 @@ void startSegment(int index) {
 
 void advanceMacro() {
     if (segmentTick == segmentTicks) {
-        if (++playingPose == playingCount) {
-            animation = 0;
-            return;
+        ++playingPose;
+        if (playingPose == playingCount) {
+            if (!loopMacro) {
+                animation = 0;
+                return;
+            }
+            playingPose = 0;
         }
         startSegment(playingPose);
     }
@@ -176,24 +213,43 @@ void advanceMacro() {
         int32_t delta = segmentEnd[i] - segmentStart[i];
         target[i] = segmentStart[i] + delta * int32_t(segmentTick) / int32_t(segmentTicks);
     }
+    if (playingPose == 0) {
+        macroTime = 0;
+    } else {
+        uint32_t start = playingPoses[playingPose - 1].time;
+        uint32_t duration = playingPoses[playingPose].time - start;
+        macroTime = start + uint64_t(duration) * segmentTick / segmentTicks;
+    }
+    if (segmentTick == segmentTicks) setTimelinePupil(playingPoses[playingPose].pupil);
+}
+
+void launchMacro(const MacroPose *poses, int count, bool repeat) {
+    memcpy(playingPoses, poses, count * sizeof(MacroPose));
+    playingCount = count;
+    playingPose = 0;
+    macroTime = 0;
+    loopMacro = repeat;
+    startSegment(0);
+    animation = 3;
 }
 
 bool playMacro(const char *code) {
     if (activeAxis != -2 || !validCode(code) || !macroStorageReady) return false;
     size_t bytes = macros.getBytesLength(code);
-    if (bytes < 2 * sizeof(MacroPose) || bytes > sizeof(playingPoses) || bytes % sizeof(MacroPose)) return false;
-    // A failed replacement must leave any running animation intact.
-    MacroPose candidate[MAX_POSES];
-    if (macros.getBytes(code, candidate, bytes) != bytes) return false;
-    int count = bytes / sizeof(MacroPose);
+    bool legacy = bytes % sizeof(MacroPose) == 0;
+    size_t header = legacy ? 0 : offsetof(MacroRecord, poses);
+    if (bytes < header + 2 * sizeof(MacroPose) || bytes > header + sizeof(playingPoses) ||
+        (bytes - header) % sizeof(MacroPose)) return false;
+    // Validate a replacement before touching the running animation.
+    MacroRecord candidate{};
+    auto *destination = legacy ? static_cast<void *>(candidate.poses) : static_cast<void *>(&candidate);
+    if (macros.getBytes(code, destination, bytes) != bytes || (!legacy && candidate.version != 2)) return false;
+    int count = (bytes - header) / sizeof(MacroPose);
     for (int i = 0; i < count; ++i) {
-        if (!validPose(candidate[i], i, i ? candidate[i - 1].time : 0)) return false;
+        if (legacy) candidate.poses[i].pupil = -1;
+        if (!validPose(candidate.poses[i], i, i ? candidate.poses[i - 1].time : 0)) return false;
     }
-    memcpy(playingPoses, candidate, bytes);
-    playingCount = count;
-    playingPose = 0;
-    startSegment(0);
-    animation = 3;
+    launchMacro(candidate.poses, count, false);
     return true;
 }
 
@@ -210,38 +266,71 @@ bool playNamedAnimation(const char *code) {
     return true;
 }
 
+bool stagePoint(const char *input, bool preview) {
+    if (stagedPreview != preview || stagedCount >= expectedPoses) return false;
+    int ms, values[AXES], pupil = -1, end;
+    int fields = sscanf(input, "%d %d %d %d %d %d%n %d%n", &ms, &values[0], &values[1],
+                        &values[2], &values[3], &values[4], &end, &pupil, &end);
+    if ((fields != 6 && fields != 7) || input[end] || ms < 0 || pupil < -1 || pupil > 1) return false;
+    MacroPose pose{};
+    pose.time = ms;
+    pose.pupil = pupil;
+    for (int i = 0; i < AXES; ++i) {
+        if (values[i] < (i == LID ? 0 : -100) || values[i] > 100) return false;
+        pose.axes[i] = values[i];
+    }
+    if (!validPose(pose, stagedCount, stagedCount ? stagedMacro.poses[stagedCount - 1].time : 0)) return false;
+    stagedMacro.poses[stagedCount++] = pose;
+    return true;
+}
+
 bool macroCommand(const char *input) {
     char code[16];
-    int count, codeEnd, end, ms, values[AXES];
+    int count, codeEnd, end;
     if (!macroStorageReady || activeAxis != -1) return false;
     if (sscanf(input, "MBEGIN %15s%n %d%n", code, &codeEnd, &count, &end) == 2 &&
         input[codeEnd] == ' ' && !input[end] && validCode(code) && count >= 2 && count <= MAX_POSES) {
         strcpy(stagedCode, code);
         stagedCount = 0;
         expectedPoses = count;
+        stagedPreview = false;
         return true;
     }
-    if (sscanf(input, "MPOINT %d %d %d %d %d %d%n", &ms, &values[0], &values[1],
-               &values[2], &values[3], &values[4], &end) == 6 &&
-        !input[end] && stagedCount < expectedPoses && ms >= 0) {
-        MacroPose pose{};
-        pose.time = ms;
-        for (int i = 0; i < AXES; ++i) {
-            if (values[i] < (i == LID ? 0 : -100) || values[i] > 100) return false;
-            pose.axes[i] = values[i];
-        }
-        if (!validPose(pose, stagedCount, stagedCount ? stagedPoses[stagedCount - 1].time : 0)) return false;
-        stagedPoses[stagedCount++] = pose;
-        return true;
-    }
-    if (!strcmp(input, "MSAVE") && expectedPoses && stagedCount == expectedPoses) {
-        size_t bytes = stagedCount * sizeof(MacroPose);
+    if (!strncmp(input, "MPOINT ", 7)) return stagePoint(input + 7, false);
+    if (!strcmp(input, "MSAVE") && !stagedPreview && expectedPoses && stagedCount == expectedPoses) {
+        stagedMacro.version = 2;
+        size_t bytes = offsetof(MacroRecord, poses) + stagedCount * sizeof(MacroPose);
         expectedPoses = 0;
-        return macros.putBytes(stagedCode, stagedPoses, bytes) == bytes;
+        return macros.putBytes(stagedCode, &stagedMacro, bytes) == bytes;
     }
     if (!strncmp(input, "MDELETE ", 8) && validCode(input + 8)) {
         const char *key = input + 8;
         return !macros.isKey(key) || macros.remove(key);
+    }
+    return false;
+}
+
+bool previewCommand(const char *input) {
+    if (activeAxis != -2) return false;
+    int count, end, repeat;
+    if (sscanf(input, "TBEGIN %d%n", &count, &end) == 1 && !input[end] &&
+        count >= 2 && count <= MAX_POSES) {
+        holdPose();
+        stagedCount = 0;
+        expectedPoses = count;
+        stagedPreview = true;
+        return true;
+    }
+    if (!strncmp(input, "TPOINT ", 7)) return stagePoint(input + 7, true);
+    if (sscanf(input, "TPLAY %d%n", &repeat, &end) == 1 && !input[end] &&
+        (repeat == 0 || repeat == 1) && stagedPreview && expectedPoses && stagedCount == expectedPoses) {
+        launchMacro(stagedMacro.poses, stagedCount, repeat != 0);
+        expectedPoses = 0;
+        return true;
+    }
+    if (!strcmp(input, "THALT")) {
+        holdPose();
+        return true;
     }
     return false;
 }
@@ -295,15 +384,22 @@ bool command(char *input) {
     }
     if (input[0] == 'M' && strncmp(input, "MOVE ", 5)) return macroCommand(input);
     if (!healthy) return false;
-    if (sscanf(input, "POSE %d %d %d %d %d%n", &a, &b, &c, &d, &e, &consumed) == 5 &&
-        !input[consumed] && activeAxis == -2) {
+    if (!strcmp(input, "TSTATUS")) {
+        Serial.printf("TIMELINE %d %lu\n", animation == 3, (unsigned long)macroTime);
+        return true;
+    }
+    if (input[0] == 'T') return previewCommand(input);
+    int pupil = -1;
+    int poseFields = sscanf(input, "POSE %d %d %d %d %d%n %d%n", &a, &b, &c, &d, &e, &consumed, &pupil, &consumed);
+    if ((poseFields == 5 || poseFields == 6) && !input[consumed] &&
+        activeAxis == -2 && pupil >= -1 && pupil <= 1) {
         int values[] = {a, b, c, d, e};
         for (int i = 0; i < AXES; ++i) {
             if (values[i] < (i == LID ? 0 : -100) || values[i] > 100) return false;
         }
         animation = 0;
         for (int i = 0; i < AXES; ++i) target[i] = posePulse(i, values[i]);
-        return true;
+        return setTimelinePupil(pupil);
     }
     if (sscanf(input, "LIDCAL %d %d%n", &a, &b, &consumed) == 2 &&
         !input[consumed] && activeAxis == -1 && validLid(a, b)) {
@@ -340,10 +436,8 @@ bool command(char *input) {
     }
     if (sscanf(input, "LED %d%n", &a, &consumed) == 1 && !input[consumed] &&
         activeAxis != -1 && (a == 0 || a == 1)) {
-        if (pwm(AXES, a ? 4096 : 0, a ? 0 : 4096)) return true;
-        healthy = false;
-        disableOutputs();
-        return false;
+        lastTimelinePupil = -1;
+        return setLedLevel(a);
     }
     if (!strcmp(input, "NEUTRAL") && activeAxis != -1) {
         animation = 0;
@@ -419,6 +513,7 @@ void loop() {
     uint32_t elapsed = now - animationStarted;
     if (animation == 3) {
         advanceMacro();
+        if (activeAxis == -1) return;
     } else if (animation == 1) {
         if (target[LID] == lid.open && current[LID] != lid.closed) {
             target[LID] = lid.closed;

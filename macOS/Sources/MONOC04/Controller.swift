@@ -81,16 +81,20 @@ final class Controller: ObservableObject {
     @Published private(set) var servoCommand: ServoCommand?
     @Published var status = "Collega MONOC al Mac tramite USB."
     @Published var busy = false
+    @Published private(set) var draftPlaying = false
+    @Published private(set) var draftPlayhead: Int?
+    @Published private(set) var livePoseConfirmed = false
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.1"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.0"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
     private var quitting = false
     private var pendingMacroPose: MacroPose?
     private var macroPreviewTask: Task<Void, Never>?
+    private var draftMonitor: Task<Void, Never>?
 
     func refresh() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
@@ -203,7 +207,9 @@ final class Controller: ObservableObject {
     }
 
     private func clearConnection() async {
+        stopDraftMonitor()
         cancelMacroPreview()
+        livePoseConfirmed = false
         heartbeat?.cancel()
         heartbeat = nil
         await serial.closePort()
@@ -235,6 +241,10 @@ final class Controller: ObservableObject {
     func send(_ command: String, armState: Int? = nil, stops: Bool = false) async {
         await perform {
             _ = try await serial.request(command)
+            if stops || command == "NEUTRAL" || command.hasPrefix("PLAY ") {
+                stopDraftMonitor()
+                livePoseConfirmed = false
+            }
             if stops {
                 armed = nil
                 servoCommand = nil
@@ -303,8 +313,81 @@ final class Controller: ObservableObject {
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 3, 0])
     }
 
+    var supportsTimeline: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 4, 0])
+    }
+
+    var uncalibratedAxes: [String] {
+        axes.filter { axis in axis.id == 2 ? lid?.valid != true : !axis.saved }.map(\.name)
+    }
+
+    func playDraft(_ macro: MotionMacro, repeatPlayback: Bool) async {
+        await perform {
+            guard supportsTimeline, macro.validTimeline, armed == -2, pcaReady else { return }
+            stopDraftMonitor()
+            livePoseConfirmed = false
+            do {
+                _ = try await serial.request("TBEGIN \(macro.poses.count)", timeout: 1)
+                for pose in macro.poses {
+                    _ = try await serial.request("TPOINT \(pose.time) \(pose.wireAxes) \(pose.wirePupil)", timeout: 1)
+                }
+                _ = try await serial.request("TPLAY \(repeatPlayback ? 1 : 0)", timeout: 1)
+                draftPlaying = true
+                draftPlayhead = 0
+                status = "Riproduzione della bozza dal C3."
+                monitorDraft()
+            } catch {
+                _ = try? await serial.request("THALT", timeout: 0.6)
+                throw error
+            }
+        }
+    }
+
+    func stopDraft() async {
+        await perform {
+            _ = try await serial.request("THALT", timeout: 0.7)
+            stopDraftMonitor()
+            status = "Riproduzione fermata. Gli assi mantengono la posizione."
+        }
+    }
+
+    private func monitorDraft() {
+        draftMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(130))
+                guard !Task.isCancelled, let self else { return }
+                do {
+                    let response = try await serial.request("TSTATUS", timeout: 0.7)
+                    guard !Task.isCancelled else { return }
+                    let fields = response.first?.split(separator: " ") ?? []
+                    guard fields.count == 3, fields[0] == "TIMELINE", let time = Int(fields[2]) else {
+                        throw MonocError.message("Il C3 non ha confermato lo stato della timeline.")
+                    }
+                    draftPlayhead = time
+                    if fields[1] == "0" {
+                        stopDraftMonitor()
+                        status = "Riproduzione della bozza terminata."
+                        return
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    status = error.localizedDescription
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopDraftMonitor() {
+        draftMonitor?.cancel()
+        draftMonitor = nil
+        draftPlaying = false
+    }
+
     func previewMacroPose(_ pose: MacroPose) {
-        guard supportsMacros, pose.valid, pcaReady, armed == -2, !busy, !quitting else { return }
+        guard supportsMacros, (supportsTimeline || pose.pupil == nil), pose.valid, pcaReady, armed == -2, !draftPlaying, !busy, !quitting else { return }
         pendingMacroPose = pose
         guard macroPreviewTask == nil else { return }
         macroPreviewTask = Task { [weak self] in
@@ -313,10 +396,15 @@ final class Controller: ObservableObject {
             while let next = pendingMacroPose, armed == -2, !busy, !quitting {
                 pendingMacroPose = nil
                 do {
-                    _ = try await serial.request("POSE \(next.wireAxes)", timeout: 0.6)
+                    let pupil = supportsTimeline ? " \(next.wirePupil)" : ""
+                    _ = try await serial.request("POSE \(next.wireAxes)" + pupil, timeout: 0.6)
+                    if !busy && !quitting { livePoseConfirmed = true }
                 } catch {
                     pendingMacroPose = nil
-                    if !busy && !quitting { status = error.localizedDescription }
+                    if !busy && !quitting {
+                        livePoseConfirmed = false
+                        status = error.localizedDescription
+                    }
                     return
                 }
                 // Keep only the newest target while the C3 catches up with the drag.
@@ -332,10 +420,14 @@ final class Controller: ObservableObject {
     func uploadMacro(_ macro: MotionMacro) async {
         await perform {
             guard supportsMacros, macro.valid, armed == nil else { return }
+            guard supportsTimeline || macro.poses.allSatisfy({ $0.pupil == nil }) else {
+                throw MonocError.message("Per la traccia Pupilla serve il firmware 0.4.0.")
+            }
             do {
                 _ = try await serial.request("MBEGIN \(macro.code) \(macro.poses.count)")
                 for pose in macro.poses {
-                    _ = try await serial.request("MPOINT \(pose.time) \(pose.wireAxes)")
+                    let pupil = supportsTimeline ? " \(pose.wirePupil)" : ""
+                    _ = try await serial.request("MPOINT \(pose.time) \(pose.wireAxes)" + pupil)
                 }
                 _ = try await serial.request("MSAVE")
             } catch {

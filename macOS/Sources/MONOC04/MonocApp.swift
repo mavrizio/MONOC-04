@@ -22,6 +22,11 @@ struct ControlPanel: View {
     @State private var armAll = false
 
     private let accent = Color(red: 1, green: 0.32, blue: 0.27)
+    private var currentPulse: Int? {
+        guard let command = controller.servoCommand, command.axis == selected else { return nil }
+        return command.pulse
+    }
+
     private var ready: Bool { controller.version != nil && controller.pcaReady && !controller.busy }
 
     var body: some View {
@@ -31,8 +36,10 @@ struct ControlPanel: View {
             HStack(spacing: 0) {
                 sidebar.frame(width: 224)
                 Divider()
-                pane.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(28)
+                ScrollView {
+                    pane.frame(maxWidth: .infinity, alignment: .topLeading)
+                        .padding(28)
+                }
             }
             Divider()
             HStack {
@@ -54,7 +61,11 @@ struct ControlPanel: View {
         .onChange(of: selected) { _, value in
             draft = controller.axes[value]
             showLidSearchLimits = false
-            position = value == 2 && controller.lid?.valid == true ? 100 : 0
+            if let command = controller.servoCommand, command.axis == value {
+                position = Double(command.percentage)
+            } else {
+                position = value == 2 && controller.lid?.valid == true ? 100 : 0
+            }
         }
         .onChange(of: controller.lid) { _, value in
             lidDraft = value ?? LidLimits()
@@ -185,12 +196,18 @@ struct ControlPanel: View {
                 let value = draft
                 Task { await controller.save(value) }
             }.disabled(!ready || controller.armed != nil || !draft.valid)
+            if draft.low >= draft.center || draft.high <= draft.center {
+                Text("Il minimo deve essere sotto il centro e il massimo sopra.")
+                    .foregroundStyle(accent)
+                    .font(.caption)
+            }
             Divider()
             HStack {
                 Text("Posizione di prova").font(.headline)
                 Spacer()
                 Text("\(Int(position))%").monospacedDigit()
             }
+            pulseReadout
             Slider(value: $position, in: -100...100, step: 1) { editing in
                 if !editing { move(Int(position)) }
             }
@@ -202,6 +219,12 @@ struct ControlPanel: View {
                 }.disabled(!ready || controller.armed != nil)
                 Button("Prova posizione") { move(Int(position)) }
                     .disabled(!ready || controller.armed != selected)
+                Button("Imposta minimo") {
+                    if let currentPulse { draft.low = currentPulse }
+                }.disabled(!ready || controller.armed != selected || currentPulse == nil)
+                Button("Imposta massimo") {
+                    if let currentPulse { draft.high = currentPulse }
+                }.disabled(!ready || controller.armed != selected || currentPulse == nil)
                 Button("Centra") {
                     position = 0
                     move(0)
@@ -229,11 +252,12 @@ struct ControlPanel: View {
             HStack {
                 Text(normalized ? "Apertura" : "Ricerca finecorsa").font(.headline)
                 Spacer()
-                Text(normalized ? "\(Int(position))%" : "\(Int(position))% · \(controller.axes[2].pulse(at: Int(position))) µs")
+                Text("\(Int(position))%")
                     .monospacedDigit()
             }
+            pulseReadout
             Slider(value: $position, in: (normalized ? 0.0 : -100.0)...100, step: 1) { editing in
-                if !editing { moveLid(Int(position)) }
+                if !editing { move(Int(position)) }
             }
             .disabled(!canMove)
             HStack {
@@ -245,19 +269,19 @@ struct ControlPanel: View {
                     ForEach([0, 50, 100], id: \.self) { value in
                         Button("\(value)%") {
                             position = Double(value)
-                            moveLid(value)
+                            move(value)
                         }.disabled(!canMove)
                     }
                 } else {
                     Button("Limiti di ricerca") { showLidSearchLimits = true }
                         .disabled(controller.armed != nil)
-                    Button("Usa come chiusa") {
-                        lidDraft.closed = controller.axes[2].pulse(at: Int(position))
-                    }.disabled(!canMove)
-                    Button("Usa come aperta") {
-                        lidDraft.open = controller.axes[2].pulse(at: Int(position))
-                    }.disabled(!canMove)
                 }
+                Button("Usa come chiusa") {
+                    if let currentPulse { lidDraft.closed = currentPulse }
+                }.disabled(!ready || controller.armed != 2 || currentPulse == nil)
+                Button("Usa come aperta") {
+                    if let currentPulse { lidDraft.open = currentPulse }
+                }.disabled(!ready || controller.armed != 2 || currentPulse == nil)
             }
             Text(normalized ? "0% chiusa · 50% socchiusa · 100% aperta"
                 : "Prova i due finecorsa, memorizzali, poi premi STOP e salva.")
@@ -265,17 +289,21 @@ struct ControlPanel: View {
         }
     }
 
-    private func moveLid(_ value: Int) {
-        if controller.lid?.valid == true {
-            Task { await controller.send("LIDMOVE \(value)") }
-        } else {
-            move(value)
+    private var pulseReadout: some View {
+        HStack {
+            Text("Impulso comandato")
+            Spacer()
+            Text(currentPulse.map { "\($0) µs" } ?? "—")
+                .monospacedDigit()
+                .accessibilityLabel(currentPulse.map { "\($0) microsecondi" } ?? "Uscita non attiva")
         }
+        .font(.subheadline)
+        .foregroundStyle(currentPulse == nil ? Color.secondary : accent)
     }
 
     private func move(_ value: Int) {
         let axis = selected
-        Task { await controller.send("MOVE \(axis) \(value)") }
+        Task { await controller.move(axis: axis, percentage: value) }
     }
 
     private func number(_ label: String, _ value: Binding<Int>) -> some View {
@@ -302,7 +330,9 @@ struct ControlPanel: View {
             Divider()
             HStack {
                 action("Sbatti la palpebra", "PLAY BLINK")
-                if controller.lid?.valid == true { action("Palpebra al 50%", "LIDMOVE 50") }
+                if controller.lid?.valid == true {
+                    Button("Palpebra al 50%") { Task { await controller.move(axis: 2, percentage: 50) } }
+                }
                 action("Scansione", "PLAY SCAN")
                 action("Posa neutra", "NEUTRAL")
             }.disabled(!ready || controller.armed != -2)

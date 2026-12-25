@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.2.0";
+constexpr char VERSION[] = "0.2.1";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;

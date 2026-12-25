@@ -26,6 +26,16 @@ struct LidLimits: Codable, Equatable {
     var open = 0
 
     var valid: Bool { (700...2300).contains(closed) && (700...2300).contains(open) && closed != open }
+
+    func pulse(at percentage: Int) -> Int {
+        (closed * (100 - percentage) + open * percentage + 50) / 100
+    }
+}
+
+struct ServoCommand {
+    let axis: Int
+    let percentage: Int
+    let pulse: Int
 }
 
 @MainActor
@@ -37,12 +47,13 @@ final class Controller: ObservableObject {
     @Published var version: String?
     @Published var pcaReady = false
     @Published var armed: Int?
+    @Published private(set) var servoCommand: ServoCommand?
     @Published var status = "Collega MONOC al Mac tramite USB."
     @Published var busy = false
     @Published var progress: Double?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -118,6 +129,7 @@ final class Controller: ObservableObject {
         lid = nil
         version = nil
         armed = nil
+        servoCommand = nil
         pcaReady = false
     }
 
@@ -142,9 +154,41 @@ final class Controller: ObservableObject {
     func send(_ command: String, armState: Int? = nil, stops: Bool = false) async {
         await perform {
             _ = try await serial.request(command)
-            if stops { armed = nil }
-            if let armState { armed = armState }
+            if stops {
+                armed = nil
+                servoCommand = nil
+            }
+            if let armState {
+                armed = armState
+                let axis = armState == -2 ? 2 : armState
+                servoCommand = positionCommand(axis: axis, percentage: axis == 2 && lid?.valid == true ? 100 : 0)
+            }
+            if command.hasPrefix("PLAY ") { servoCommand = nil }
+            if command == "NEUTRAL", let armed {
+                let axis = armed == -2 ? 2 : armed
+                servoCommand = positionCommand(axis: axis, percentage: axis == 2 && lid?.valid == true ? 100 : 0)
+            }
             status = stops ? "Uscite disabilitate." : "Comando eseguito."
+        }
+    }
+
+    private func positionCommand(axis: Int, percentage: Int) -> ServoCommand {
+        let pulse: Int
+        if axis == 2, let lid, lid.valid {
+            pulse = lid.pulse(at: percentage)
+        } else {
+            pulse = axes[axis].pulse(at: percentage)
+        }
+        return ServoCommand(axis: axis, percentage: percentage, pulse: pulse)
+    }
+
+    func move(axis: Int, percentage: Int) async {
+        await perform {
+            let command = axis == 2 && lid?.valid == true
+                ? "LIDMOVE \(percentage)" : "MOVE \(axis) \(percentage)"
+            _ = try await serial.request(command)
+            servoCommand = positionCommand(axis: axis, percentage: percentage)
+            status = "Posizione di prova inviata."
         }
     }
 
@@ -198,8 +242,9 @@ final class Controller: ObservableObject {
         await perform {
             guard let version, let release, release.isNewer(than: version),
                   let asset = release.asset("MONOC-04-esp32c3.bin") else { return }
-            armed = nil
             _ = try await serial.request("STOP")
+            armed = nil
+            servoCommand = nil
             let data = try await asset.download(maximumSize: 0x140000)
             guard data.count > 23, data[0] == 0xe9, data[12] == 5, data[13] == 0 else {
                 throw MonocError.message("Il file non è un'immagine applicativa ESP32-C3.")

@@ -41,7 +41,7 @@ Riferimenti tecnici: [NXP PCA9685](https://www.nxp.com/docs/en/data-sheet/PCA968
 1. Con V+ spento, collega il Mac e verifica che l’app veda il firmware e il PCA9685.
 2. Verifica la posizione centrale del primo servo con la squadretta o l’asta scollegata. Abilita il solo canale in prova dopo aver acceso V+. Al momento dell’abilitazione, il servo riceve subito il centro impostato.
 3. Premi STOP, spegni V+, collega l’asta senza precaricare il meccanismo e riparti con limiti vicini al centro. La prima configurazione parte da 1450–1550 µs con centro a 1500 µs.
-4. Aumenta la corsa a piccoli passi. Premi STOP prima di salvare nuovi limiti, riabilita e prova la posizione con lo slider. Se il meccanismo arriva a battuta o il servo ronza, disattiva subito le uscite e riduci il limite.
+4. Aumenta la corsa a piccoli passi. L’app mostra l’impulso comandato in µs. Usa **Imposta minimo** e **Imposta massimo** per copiare il valore corrente nei rispettivi campi. Premi STOP prima di salvare nuovi limiti, riabilita e prova la posizione con lo slider. Se il meccanismo arriva a battuta o il servo ronza, disattiva subito le uscite e riduci il limite.
 5. Per la palpebra, memorizza le posizioni **Chiusa** e **Aperta** senza arrivare a battuta, poi premi STOP e salva. Il controllo finale è **0% chiusa, 50% socchiusa, 100% aperta**, indipendentemente dal verso del servo. Se conosci già i due impulsi puoi inserirli nei campi. Salva e verifica tutti gli assi prima di provare le animazioni.
 
 STOP toglie il segnale di comando ai servo. La meccanica può muoversi liberamente quando perde coppia.

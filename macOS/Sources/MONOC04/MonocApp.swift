@@ -32,6 +32,11 @@ struct ControlPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header.padding(20)
+            if let update = controller.firmwareUpdate {
+                firmwareUpdatePanel(update)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+            }
             Divider()
             HStack(spacing: 0) {
                 sidebar.frame(width: 224)
@@ -45,10 +50,6 @@ struct ControlPanel: View {
             HStack {
                 Text(controller.status).foregroundStyle(.secondary)
                 Spacer()
-                if let progress = controller.progress {
-                    ProgressView(value: progress).frame(width: 145)
-                    Text(progress.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-                }
                 Text("APP \(controller.appVersion)").monospaced().foregroundStyle(.secondary)
             }
             .font(.caption).padding(14)
@@ -90,6 +91,52 @@ struct ControlPanel: View {
         } message: {
             Text("I servo verranno disabilitati. Lascia collegato il cavo USB fino al riavvio.")
         }
+    }
+
+    private func firmwareUpdatePanel(_ update: FirmwareUpdateStatus) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Firmware ESP32-C3 · v\(update.version)", systemImage: "cpu")
+                    .font(.headline)
+                Spacer()
+                if update.phase.finished {
+                    Button("Chiudi") { controller.firmwareUpdate = nil }
+                }
+            }
+            switch update.phase {
+            case .transferring(let sent, let total):
+                let fraction = Double(sent) / Double(total)
+                ProgressView(value: fraction) {
+                    Text(update.phase.title)
+                } currentValueLabel: {
+                    Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .monospacedDigit()
+                }
+            case .completed:
+                Label(update.phase.title, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            case .failed(let reason):
+                Label(update.phase.title, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(reason).foregroundStyle(.secondary)
+            default:
+                ProgressView { Text(update.phase.title) }
+                    .progressViewStyle(.linear)
+            }
+            if !update.phase.finished {
+                Text("Lascia collegato il cavo USB fino alla verifica della versione.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(.white.opacity(0.12))
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var header: some View {

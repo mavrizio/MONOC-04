@@ -38,6 +38,37 @@ struct ServoCommand {
     let pulse: Int
 }
 
+enum FirmwareUpdatePhase {
+    case preparing, downloading, backup, starting, transferring(sent: Int, total: Int)
+    case finalizing, reconnecting, completed, failed(String)
+
+    var title: String {
+        switch self {
+        case .preparing: return "Disabilitazione delle uscite"
+        case .downloading: return "Download e verifica del firmware"
+        case .backup: return "Backup della calibrazione"
+        case .starting: return "Preparazione del C3"
+        case .transferring: return "Trasferimento via USB"
+        case .finalizing: return "Verifica dell’immagine sul C3"
+        case .reconnecting: return "Riavvio e controllo della versione"
+        case .completed: return "Aggiornamento completato"
+        case .failed: return "Aggiornamento da verificare"
+        }
+    }
+
+    var finished: Bool {
+        switch self {
+        case .completed, .failed: return true
+        default: return false
+        }
+    }
+}
+
+struct FirmwareUpdateStatus {
+    let version: String
+    var phase: FirmwareUpdatePhase
+}
+
 @MainActor
 final class Controller: ObservableObject {
     @Published var axes = Axis.names.indices.map { Axis(id: $0) }
@@ -50,10 +81,10 @@ final class Controller: ObservableObject {
     @Published private(set) var servoCommand: ServoCommand?
     @Published var status = "Collega MONOC al Mac tramite USB."
     @Published var busy = false
-    @Published var progress: Double?
+    @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.1"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.2"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -242,67 +273,83 @@ final class Controller: ObservableObject {
         await perform {
             guard let version, let release, release.isNewer(than: version),
                   let asset = release.asset("MONOC-04-esp32c3.bin") else { return }
-            _ = try await serial.request("STOP")
-            armed = nil
-            servoCommand = nil
-            let data = try await asset.download(maximumSize: 0x140000)
-            guard data.count > 23, data[0] == 0xe9, data[12] == 5, data[13] == 0 else {
-                throw MonocError.message("Il file non è un'immagine applicativa ESP32-C3.")
-            }
-            try await readInfo()
-            let directory = URL.applicationSupportDirectory.appendingPathComponent("MONOC-04", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let backup = directory.appendingPathComponent("calibrazione-\(UUID().uuidString).json")
-            if let lid {
-                struct CalibrationBackup: Encodable {
-                    let axes: [Axis]
-                    let lid: LidLimits
-                }
-                try encoder.encode(CalibrationBackup(axes: axes, lid: lid)).write(to: backup, options: .atomic)
-            } else {
-                try encoder.encode(axes).write(to: backup, options: .atomic)
-            }
-            progress = 0
-            transferring = true
-            defer {
-                progress = nil
-                transferring = false
-            }
+            let expectedVersion = String(release.tagName.dropFirst())
+            let previousPort = selectedPort
+            firmwareUpdate = FirmwareUpdateStatus(version: expectedVersion, phase: .preparing)
             do {
-                _ = try await serial.request("UPDATE \(data.count)", timeout: 20)
-                for offset in stride(from: 0, to: data.count, by: 256) {
-                    let end = min(offset + 256, data.count)
-                    let chunk = data[offset..<end].map { String(format: "%02x", $0) }.joined()
-                    _ = try await serial.request("DATA " + chunk, timeout: 5)
-                    progress = Double(end) / Double(data.count)
-                }
-                _ = try await serial.request("END", timeout: 10)
+                try await installFirmware(asset, expectedVersion: expectedVersion, port: previousPort)
+                firmwareUpdate?.phase = .completed
+                status = "Firmware \(expectedVersion) verificato dopo il riavvio."
             } catch {
-                _ = try? await serial.request("STOP")
-                await clearConnection()
+                firmwareUpdate?.phase = .failed(error.localizedDescription)
                 throw error
             }
-            let previousPort = selectedPort
-            await clearConnection()
-            for _ in 0..<12 {
-                try await Task.sleep(for: .milliseconds(750))
-                do {
-                    try await serial.openPort(previousPort)
-                    try await readInfo()
-                    startHeartbeat()
-                    status = self.version == String(release.tagName.dropFirst())
-                        ? "Firmware \(self.version ?? "") verificato dopo il riavvio."
-                        : "MONOC riconnesso con firmware \(self.version ?? "")."
-                    return
-                } catch {
-                    await serial.closePort()
-                }
-            }
-            refresh()
-            status = "Scrittura confermata. Ricollega MONOC per verificare la versione avviata."
         }
+    }
+
+    private func installFirmware(_ asset: Release.Asset, expectedVersion: String, port: String) async throws {
+        _ = try await serial.request("STOP")
+        armed = nil
+        servoCommand = nil
+        firmwareUpdate?.phase = .downloading
+        let data = try await asset.download(maximumSize: 0x140000)
+        guard data.count > 23, data[0] == 0xe9, data[12] == 5, data[13] == 0 else {
+            throw MonocError.message("Il file non è un'immagine applicativa ESP32-C3.")
+        }
+        firmwareUpdate?.phase = .backup
+        try await readInfo()
+        let directory = URL.applicationSupportDirectory.appendingPathComponent("MONOC-04", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let backup = directory.appendingPathComponent("calibrazione-\(UUID().uuidString).json")
+        if let lid {
+            struct CalibrationBackup: Encodable {
+                let axes: [Axis]
+                let lid: LidLimits
+            }
+            try encoder.encode(CalibrationBackup(axes: axes, lid: lid)).write(to: backup, options: .atomic)
+        } else {
+            try encoder.encode(axes).write(to: backup, options: .atomic)
+        }
+        firmwareUpdate?.phase = .starting
+        transferring = true
+        defer { transferring = false }
+        do {
+            _ = try await serial.request("UPDATE \(data.count)", timeout: 20)
+            firmwareUpdate?.phase = .transferring(sent: 0, total: data.count)
+            for offset in stride(from: 0, to: data.count, by: 256) {
+                let end = min(offset + 256, data.count)
+                let chunk = data[offset..<end].map { String(format: "%02x", $0) }.joined()
+                _ = try await serial.request("DATA " + chunk, timeout: 5)
+                firmwareUpdate?.phase = .transferring(sent: end, total: data.count)
+            }
+            firmwareUpdate?.phase = .finalizing
+            _ = try await serial.request("END", timeout: 10)
+        } catch {
+            _ = try? await serial.request("STOP")
+            await clearConnection()
+            throw error
+        }
+        firmwareUpdate?.phase = .reconnecting
+        await clearConnection()
+        for _ in 0..<12 {
+            try await Task.sleep(for: .milliseconds(750))
+            do {
+                try await serial.openPort(port)
+                try await readInfo()
+            } catch {
+                await serial.closePort()
+                continue
+            }
+            startHeartbeat()
+            guard version == expectedVersion else {
+                throw MonocError.message("Il C3 è ripartito con il firmware \(version ?? "sconosciuto"). Versione attesa \(expectedVersion).")
+            }
+            return
+        }
+        refresh()
+        throw MonocError.message("Scrittura confermata. Ricollega MONOC per verificare la versione avviata.")
     }
 
     private func perform(_ action: () async throws -> Void) async {

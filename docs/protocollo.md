@@ -16,9 +16,21 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `LIDMOVE apertura` | Sposta la palpebra abilitata da 0% chiusa a 100% aperta. |
 | `NEUTRAL` | Riporta gli assi attivi al centro e la palpebra calibrata alla posizione aperta. |
 | `PLAY BLINK`, `PLAY SCAN` | Avvia un’animazione quando tutti gli assi sono abilitati. |
+| `POSE x y palpebra bocca collo` | Prova una posa con tutti gli assi abilitati. Le percentuali vanno da −100 a +100, salvo la palpebra da 0 a 100. |
+| `MBEGIN codice numero_pose` | Inizia il caricamento a uscite disabilitate. Il codice inizia con una lettera minuscola e ha al massimo 15 caratteri tra a–z, 0–9 e underscore. |
+| `MPOINT ms x y palpebra bocca collo` | Aggiunge una posa. Il primo tempo è 0 ms e i successivi crescono fino a un massimo di 600 000 ms. |
+| `MSAVE` | Salva o sostituisce la macro nel C3 dopo aver ricevuto tutte le pose dichiarate, da 2 a 64 per macro. |
+| `PLAY codice` | Esegue una macro salvata quando tutti gli assi sono abilitati. |
+| `MDELETE codice` | Elimina una macro con le uscite disabilitate. |
 | `LED 0`, `LED 1` | Spegne o accende la pupilla con almeno un asse abilitato. |
 | `UPDATE byte` | Disabilita le uscite e apre lo slot applicativo inattivo. |
 | `DATA hex` | Invia un blocco di 1–256 byte codificato in esadecimale minuscolo. |
 | `END` | Completa l’immagine, seleziona lo slot e riavvia dopo la risposta. |
 
 Dopo 1,8 secondi senza un comando valido il firmware alza OE. Dopo 15 secondi senza traffico durante l’aggiornamento il firmware interrompe la scrittura. Il protocollo presume accesso fisico alla USB e un solo processo host.
+
+## Macro personalizzate
+
+Disponibili dal firmware 0.3.0. Il Raspberry Pi potrà inviare `ARM ALL`, poi `PLAY scansione` e continuare a inviare `PING` ogni 500 ms. L’arrivo alla prima posa parte dalla posizione comandata corrente. Tra le pose il firmware interpola gli assi sullo stesso intervallo. Allunga il tratto se necessario per rispettare la velocità calibrata dell’asse più lento. Il C3 resta sull’ultima posa dopo l’esecuzione finché arriva un altro comando o scade il controllo della connessione.
+
+L’app tiene la libreria modificabile sul Mac. **Salva sul Mac** e **Carica sul C3** aggiornano le rispettive copie. Il numero di macro nel C3 dipende dallo spazio NVS disponibile. `STOP` annulla la riproduzione e un caricamento ancora in preparazione.

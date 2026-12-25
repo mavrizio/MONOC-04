@@ -88,6 +88,9 @@ struct ControlPanel: View {
     @State private var confirmUpdate = false
     @State private var confirmArm = false
     @State private var armAll = false
+    @State private var macroDraft: MotionMacro?
+    @State private var macroCode: String?
+    @State private var macroPose = 0
 
     private let accent = Color(red: 1, green: 0.32, blue: 0.27)
     private var currentPulse: Int? {
@@ -476,6 +479,9 @@ struct ControlPanel: View {
                 action("Accendi pupilla", "LED 0")
                 action("Spegni pupilla", "LED 1")
             }.disabled(!ready || controller.armed == nil)
+            Divider()
+            MacroEditor(controller: controller, font: textFont(13),
+                        draft: $macroDraft, savedCode: $macroCode, selectedPose: $macroPose)
         }
     }
 

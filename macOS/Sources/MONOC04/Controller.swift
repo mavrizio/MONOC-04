@@ -84,7 +84,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.8"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -290,6 +290,42 @@ final class Controller: ObservableObject {
             }
             lid = limits
             status = "Palpebra salvata. 0% chiusa, 100% aperta."
+        }
+    }
+
+    var supportsMacros: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 3, 0])
+    }
+
+    func previewMacroPose(_ pose: MacroPose) async {
+        guard supportsMacros, pose.valid else { return }
+        await send("POSE \(pose.wireAxes)")
+    }
+
+    func uploadMacro(_ macro: MotionMacro) async {
+        await perform {
+            guard supportsMacros, macro.valid, armed == nil else { return }
+            do {
+                _ = try await serial.request("MBEGIN \(macro.code) \(macro.poses.count)")
+                for pose in macro.poses {
+                    _ = try await serial.request("MPOINT \(pose.time) \(pose.wireAxes)")
+                }
+                _ = try await serial.request("MSAVE")
+            } catch {
+                _ = try? await serial.request("STOP")
+                throw MonocError.message("Caricamento di \(macro.code) non confermato. La copia sul Mac è disponibile.")
+            }
+            status = "Animazione salvata sul C3. Comando: PLAY \(macro.code)"
+        }
+    }
+
+    func deleteMacro(code: String) async {
+        await perform {
+            guard supportsMacros, armed == nil else { return }
+            _ = try await serial.request("MDELETE \(code)")
+            status = "Animazione \(code) rimossa dal C3."
         }
     }
 

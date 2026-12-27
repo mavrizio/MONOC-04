@@ -55,7 +55,7 @@ Dal firmware 0.5.0 i comandi Autoplay condividono la stessa interfaccia ASCII.
 | `AUTO TAKE` | Ferma l’autoplay corrente e disabilita le uscite. Conserva flag e playlist. Invia questo comando prima di assumere il controllo da un host USB. |
 | `AUTO SET abilitato secondi codici` | Memorizza flag 0 o 1, pausa 1–3600 s e fino a otto codici separati da virgola. Usa `-` per una lista vuota a flag spento. Richiede controllo manuale e uscite disabilitate. |
 | `AUTO RUN` | Affida il controllo al C3. Richiede flag attivo, macro presenti, uscite funzionanti e tutti gli assi calibrati. |
-| `STOP` | Ferma e disabilita l’autoplay anche al riavvio, oltre a disabilitare le uscite. |
+| `STOP` | Ferma l’Autoplay corrente e disabilita i servo. Dal firmware 0.5.5, conserva il flag e la playlist in NVS. Per disabilitare l’avvio autonomo al riavvio, usa `AUTO SET 0 …`. |
 
 Il C3 attende l’intervallo prima della prima voce e fra la conclusione di una voce e l’inizio della successiva. In modalità autonoma non richiede `PING`. Nel controllo manuale continua ad applicarsi la scadenza di 1,8 secondi.
 

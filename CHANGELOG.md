@@ -1,5 +1,9 @@
 # Cronologia delle modifiche
 
+## 0.5.5
+
+- STOP ferma il movimento e sospende l’Autoplay in corso. Il flag salvato sul C3 resta invariato.
+
 ## 0.5.4
 
 - È possibile selezionare un’animazione da eseguire una sola volta all’accensione, con un flag salvato sul C3. Se è attivo anche Autoplay, la playlist parte dopo l’animazione di accensione e la pausa configurata.

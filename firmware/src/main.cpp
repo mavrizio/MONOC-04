@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.5.4";
+constexpr char VERSION[] = "0.5.5";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -613,10 +613,7 @@ bool command(char *input) {
         if (updating) Update.abort();
         updating = false;
         takeControl();
-        if (!autoplay.enabled) return true;
-        AutoplayConfig stopped = autoplay;
-        stopped.enabled = 0;
-        return storeAutoplay(stopped);
+        return true;
     }
     if (updating) {
         if (!strcmp(input, "END")) {

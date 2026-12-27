@@ -161,7 +161,9 @@ struct AutoplayEditor: View {
         if !draft.valid { return "Inserisci una pausa da 1 a 3600 secondi e almeno un’animazione per attivare Autoplay." }
         if !controller.uncalibratedAxes.isEmpty { return "Calibra tutti gli assi prima di avviare Autoplay." }
         if draft != saved { return "Salva le modifiche sul C3. Le macro personalizzate devono essere già caricate." }
-        if saved.enabled { return "Autoplay partirà anche al riavvio del C3. STOP disabilita l’impostazione." }
+        if saved.enabled {
+            return "Autoplay è abilitato sul C3. Con l’app connessa, il robot resta in controllo manuale."
+        }
         return "La playlist parte dall’inizio e ripete le animazioni nell’ordine indicato."
     }
 }

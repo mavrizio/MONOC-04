@@ -2,7 +2,7 @@
 
 Robot animatronico da banco con cinque servo e una pupilla rossa. Un ESP32-C3 SuperMini controlla il PCA9685 nella testa. L’app nativa macOS permette di calibrare gli assi, creare animazioni e aggiornare il firmware via USB.
 
-**Versione di banco corrente: 0.5.4.** [Scarica app e firmware da GitHub Releases](https://github.com/mavrizio/MONOC-04/releases/latest).
+**Versione di banco corrente: 0.5.5.** [Scarica app e firmware da GitHub Releases](https://github.com/mavrizio/MONOC-04/releases/latest).
 
 ## Da dove partire
 

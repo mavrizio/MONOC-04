@@ -44,7 +44,7 @@ Con app e firmware **0.5.0**, apri **Animazioni → Playlist autonoma**. La conf
 
 La playlist si ripete nell’ordine indicato. Se il flag resta attivo, alla prossima accensione il C3 parte dalla prima voce dopo la pausa. Per avviarla devono risultare calibrati tutti e cinque gli assi.
 
-**Connetti** interrompe l’autoplay e riprende il controllo manuale senza cambiare l’impostazione salvata. Se vuoi che resti fermo anche dopo il prossimo riavvio, premi **STOP** oppure disattiva **Abilita Autoplay** e salva sul C3.
+**Connetti** interrompe l’Autoplay e riprende il controllo manuale. Dal firmware 0.5.5, anche **STOP** ferma la riproduzione corrente lasciando invariato il flag salvato. La spunta mostra l’impostazione memorizzata. Per disabilitare Autoplay anche al prossimo riavvio, togli la spunta **Abilita Autoplay** e premi **Salva playlist sul C3**.
 
 
 ## Animazione di accensione

@@ -33,4 +33,8 @@ Nel menu **Vista**, **⌘+** e **⌘−** regolano la dimensione dei caratteri. 
 - In VS Code, apri la cartella principale con l’estensione Swift. Le configurazioni locali condivise permettono di avviare il target `MONOC04` in Debug o Release.
 - Il Raspberry Pi potrà usare i codici delle macro via USB. La telecamera e il puntamento di un bersaglio variabile sono sviluppi successivi.
 
-Il riferimento per la meccanica è il [progetto animatronico di JON-A-TRON](https://www.instructables.com/3D-Printed-Animatronic-Puppet/). I PDF e gli eventuali modelli di terzi in `_docs` restano locali.
+## Crediti del modello meccanico
+
+MONOC-04 si basa sul modello **3D Printed Animatronic Puppet** (*Baby Bastion*) di **Jonathan Odom (JON-A-TRON)**, pubblicato su Instructables il **16 agosto 2017**. La scheda originale indica la licenza **Creative Commons Attribuzione – Non commerciale – Condividi allo stesso modo 4.0 Internazionale**. [Progetto originale](https://www.instructables.com/3D-Printed-Animatronic-Puppet/) · [Profilo dell’autore](https://www.instructables.com/member/JON-A-TRON/) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.it)
+
+MONOC-04 aggiunge il controllo ESP32-C3 e PCA9685, la pupilla a LED e l’app macOS per la calibrazione e le animazioni. I PDF di riferimento e i modelli di terzi in `_docs` restano locali.

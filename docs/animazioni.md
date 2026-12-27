@@ -11,6 +11,8 @@ Con app e firmware **0.4.0** puoi regolare le pose dal vivo, provare la sequenza
 5. Trascina l’indicatore della timeline per esplorare una posizione intermedia o seleziona una posa per tornarci. Premi **Riproduci bozza** per sentire il ritmo dell’intera sequenza. Puoi attivare **In ciclo**. **Ferma riproduzione** mantiene la posa corrente. **STOP** disabilita le uscite.
 6. La riproduzione include anche l’ultima regolazione provvisoria della posa selezionata. Per conservarla nella bozza, premi **Sostituisci posa** prima di salvare.
 
+Dal firmware **0.5.1**, quando una riproduzione singola termina, il C3 aspetta che tutti gli assi raggiungano l’ultima posizione comandata e poi toglie i loro impulsi di controllo. La pupilla mantiene lo stato della timeline. Per riprendere le prove dal Mac, riattiva l’anteprima. **In ciclo** continua a muovere il robot e **Ferma riproduzione** mantiene la posa corrente fino a un altro comando o a **STOP**.
+
 Una macro salvabile contiene da 2 a 64 pose. Il primo tempo è **0 ms** e i tempi successivi sono crescenti, fino a **600 000 ms**. I quattro assi centrati usano percentuali da **−100% a +100%**. La palpebra va da **0% chiusa a 100% aperta**. Il firmware interpola gli assi insieme e può allungare un tratto per rispettare la velocità calibrata dei servo. La linea dello sguardo si verifica a vista sulla meccanica reale.
 
 ## Esempio: correggere Scansione
@@ -37,7 +39,7 @@ Un host USB può abilitare gli assi con `ARM ALL` e richiamare la copia presente
 Con app e firmware **0.5.0**, apri **Animazioni → Playlist autonoma**. La configurazione iniziale contiene solo **Battito della palpebra** (`blink`), con una pausa di 30 secondi e Autoplay disabilitato.
 
 1. Premi **STOP** se gli assi sono attivi. Scegli le animazioni con **Aggiungi alla playlist**. Puoi usare Battito, Scansione o le macro già caricate sul C3 e riordinare fino a otto voci.
-2. Imposta la **pausa tra le animazioni** da 1 a 3600 secondi, attiva **Abilita Autoplay** e premi **Salva playlist sul C3**. La prima animazione parte dopo la pausa impostata. Le successive partono dopo la conclusione della precedente e un’altra pausa.
+2. Imposta la **pausa tra le animazioni** da 1 a 3600 secondi, attiva **Abilita Autoplay** e premi **Salva playlist sul C3**. La prima animazione parte dopo la pausa impostata. Le successive partono dopo la conclusione della precedente e un’altra pausa. Dal firmware 0.5.1, i servo restano senza segnale durante queste pause.
 3. Premi **Avvia e disconnetti** per affidare la riproduzione al C3. Lascia alimentati il C3 e i servo. Se la USB del Mac è l’unica fonte di alimentazione per il C3, serve un’altra fonte prima di scollegare il cavo.
 
 La playlist si ripete nell’ordine indicato. Se il flag resta attivo, alla prossima accensione il C3 parte dalla prima voce dopo la pausa. Per avviarla devono risultare calibrati tutti e cinque gli assi.

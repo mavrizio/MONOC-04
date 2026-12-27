@@ -1,5 +1,10 @@
 # Cronologia delle modifiche
 
+## 0.5.1
+
+- Il C3 toglie il segnale di comando ai cinque servo al termine di un’animazione, anche tra due voci della playlist autonoma.
+- La pupilla conserva l’ultimo stato. L’app mostra il rilascio dei servo dopo la conferma del C3.
+
 ## 0.5.0
 
 - Playlist autonoma sul C3 con interruttore persistente, pausa configurabile e fino a otto voci.

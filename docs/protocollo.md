@@ -6,6 +6,7 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | --- | --- |
 | `INFO` | `MONOC04 versione 1 pca` e cinque righe `AXIS indice minimo centro massimo velocità invertito salvato`. |
 | `PING` | Mantiene attive le uscite. Inviare ogni 500 ms. |
+| `STATE` | Dal firmware 0.5.1, restituisce `MOTION asse rilascio`. `asse` vale −1 senza servo abilitati, −2 con tutti abilitati o l’indice del singolo asse. `rilascio` vale 1 dopo il rilascio automatico. Vale anche come segnale di presenza. |
 | `STOP` | Disabilita OE, annulla l’animazione e interrompe un aggiornamento ancora in scrittura. |
 | `ARM indice` | Abilita un asse al centro per il collaudo. |
 | `ARM ALL` | Abilita tutti gli assi al centro dopo aver verificato le cinque calibrazioni. |
@@ -31,7 +32,7 @@ Dopo 1,8 secondi senza un comando valido il firmware alza OE. Dopo 15 secondi se
 
 ## Macro personalizzate
 
-Disponibili dal firmware 0.3.0. Il Raspberry Pi potrà inviare `ARM ALL`, poi `PLAY scansione` e continuare a inviare `PING` ogni 500 ms. L’arrivo alla prima posa parte dalla posizione comandata corrente. Tra le pose il firmware interpola gli assi sullo stesso intervallo. Allunga il tratto se necessario per rispettare la velocità calibrata dell’asse più lento. Il C3 resta sull’ultima posa dopo l’esecuzione finché arriva un altro comando o scade il controllo della connessione.
+Disponibili dal firmware 0.3.0. Il Raspberry Pi potrà inviare `ARM ALL`, poi `PLAY scansione` e continuare a inviare `PING` ogni 500 ms. L’arrivo alla prima posa parte dalla posizione comandata corrente. Tra le pose il firmware interpola gli assi sullo stesso intervallo. Allunga il tratto se necessario per rispettare la velocità calibrata dell’asse più lento. Dal firmware 0.5.1, dopo l’ultima posizione comandata il C3 toglie gli impulsi ai servo e conserva lo stato della pupilla. Le versioni precedenti tenevano la posa fino a un altro comando o alla scadenza della connessione.
 
 L’app tiene la libreria modificabile sul Mac. **Salva sul Mac** e **Carica sul C3** aggiornano le rispettive copie. Il numero di macro nel C3 dipende dallo spazio NVS disponibile. `STOP` annulla la riproduzione e un caricamento ancora in preparazione.
 

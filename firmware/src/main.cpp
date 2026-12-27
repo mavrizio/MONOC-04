@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.5.0";
+constexpr char VERSION[] = "0.5.1";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -46,6 +46,7 @@ bool updating = false;
 bool restarting = false;
 uint32_t traffic = 0, tick = 0, animationStarted = 0;
 int animation = 0;
+bool releaseAfterAnimation = false, servosReleased = false;
 char line[600];
 size_t used = 0;
 bool overflow = false;
@@ -112,12 +113,35 @@ bool pwm(int channel, int on, int off) {
 void disableOutputs() {
     digitalWrite(OE, HIGH);
     activeAxis = -1;
+    releaseAfterAnimation = false;
+    servosReleased = false;
     lastTimelinePupil = -1;
     animation = 0;
     expectedPoses = 0;
     for (int i = 0; i <= AXES; ++i) {
         if (!pwm(i, 0, 4096)) healthy = false;
     }
+}
+
+bool axesSettled() {
+    for (int i = 0; i < AXES; ++i) {
+        if (current[i] != target[i]) return false;
+    }
+    return true;
+}
+
+void releaseServos() {
+    for (int i = 0; i < AXES; ++i) {
+        if (!pwm(i, 0, 4096)) {
+            healthy = false;
+            disableOutputs();
+            return;
+        }
+    }
+    // Leave OE enabled so the separate pupil channel retains its last cue.
+    activeAxis = -1;
+    releaseAfterAnimation = false;
+    servosReleased = true;
 }
 
 bool setLedLevel(int level) {
@@ -137,6 +161,7 @@ bool setTimelinePupil(int pupil) {
 
 void holdPose() {
     animation = 0;
+    releaseAfterAnimation = false;
     expectedPoses = 0;
     for (int i = 0; i < AXES; ++i) target[i] = current[i];
 }
@@ -254,6 +279,7 @@ void launchMacro(const MacroPose *poses, int count, bool repeat) {
     loopMacro = repeat;
     startSegment(0);
     animation = 3;
+    releaseAfterAnimation = true;
 }
 
 bool playMacro(const char *code) {
@@ -285,6 +311,7 @@ bool playNamedAnimation(const char *code) {
     if (macroStorageReady && macros.isKey(preset)) return playMacro(preset);
     for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
     animation = blink ? 1 : 2;
+    releaseAfterAnimation = true;
     animationStarted = millis();
     return true;
 }
@@ -383,17 +410,22 @@ bool autoplayCommand(const char *input) {
 void serviceAutoplay(uint32_t now) {
     if (!autonomous || !autoplay.enabled || !healthy || !allAxesCalibrated()) return;
     if (autoPlaying) {
-        if (animation) return;
-        for (int i = 0; i < AXES; ++i) {
-            if (current[i] != target[i]) return;
-        }
+        if (animation || !axesSettled()) return;
         autoPlaying = false;
         waitStarted = now;
         return;
     }
     if (now - waitStarted < uint32_t(autoplay.seconds) * 1000) return;
     waitStarted = now;
-    if (activeAxis == -1 && !arm(-2)) return;
+    if (activeAxis == -1) {
+        if (servosReleased) {
+            // Resume from the last commanded pose without touching the pupil channel.
+            activeAxis = -2;
+            servosReleased = false;
+        } else if (!arm(-2)) {
+            return;
+        }
+    }
     // A missing or unreadable macro must not block other entries.
     for (int i = 0; i < autoplay.count; ++i) {
         const char *code = autoplay.codes[playlistIndex];
@@ -489,6 +521,10 @@ bool command(char *input) {
         return true;
     }
     if (!strcmp(input, "PING")) return true;
+    if (!strcmp(input, "STATE")) {
+        Serial.printf("MOTION %d %d\n", activeAxis, servosReleased);
+        return true;
+    }
     if (!strcmp(input, "LIDINFO")) {
         lidInfo();
         return true;
@@ -543,6 +579,7 @@ bool command(char *input) {
             if (values[i] < (i == LID ? 0 : -100) || values[i] > 100) return false;
         }
         animation = 0;
+        releaseAfterAnimation = false;
         for (int i = 0; i < AXES; ++i) target[i] = posePulse(i, values[i]);
         return setTimelinePupil(pupil);
     }
@@ -557,6 +594,7 @@ bool command(char *input) {
     if (sscanf(input, "LIDMOVE %d%n", &a, &consumed) == 1 && !input[consumed] &&
         a >= 0 && a <= 100 && lidReady() && (activeAxis == LID || activeAxis == -2)) {
         animation = 0;
+        releaseAfterAnimation = false;
         target[LID] = lidPosition(a);
         return true;
     }
@@ -576,6 +614,7 @@ bool command(char *input) {
         a >= 0 && a < AXES && b >= -100 && b <= 100 && (activeAxis == a || activeAxis == -2)) {
         if (a == LID && lidReady()) return false;
         animation = 0;
+        releaseAfterAnimation = false;
         target[a] = position(a, b);
         return true;
     }
@@ -586,6 +625,7 @@ bool command(char *input) {
     }
     if (!strcmp(input, "NEUTRAL") && activeAxis != -1) {
         animation = 0;
+        releaseAfterAnimation = false;
         for (int i = 0; i < AXES; ++i) target[i] = neutral(i);
         return true;
     }
@@ -687,7 +727,8 @@ void loop() {
         if (!pwm(i, 0, (current[i] * 4096 + 10000) / 20000)) {
             healthy = false;
             disableOutputs();
-            break;
+            return;
         }
     }
+    if (releaseAfterAnimation && !animation && axesSettled()) releaseServos();
 }

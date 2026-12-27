@@ -88,7 +88,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.1"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -235,7 +235,14 @@ final class Controller: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 if transferring { continue }
                 do {
-                    _ = try await serial.request("PING", timeout: 0.6)
+                    if supportsServoRelease && !busy {
+                        let released = try await readServoRelease()
+                        if released && !busy && armed != nil {
+                            noteServoRelease()
+                        }
+                    } else {
+                        _ = try await serial.request("PING", timeout: 0.6)
+                    }
                 } catch {
                     if busy || Task.isCancelled { continue }
                     status = "Connessione interrotta. Il firmware disabilita le uscite."
@@ -337,6 +344,29 @@ final class Controller: ObservableObject {
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 0])
     }
 
+    private var supportsServoRelease: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 1])
+    }
+
+    private func readServoRelease() async throws -> Bool {
+        let response = try await serial.request("STATE", timeout: 0.6)
+        let fields = response.first?.split(separator: " ") ?? []
+        guard fields.count == 3, fields[0] == "MOTION" else {
+            throw MonocError.message("Il C3 non ha restituito lo stato dei servo.")
+        }
+        return fields[1] == "-1" && fields[2] == "1"
+    }
+
+    private func noteServoRelease() {
+        cancelMacroPreview()
+        armed = nil
+        servoCommand = nil
+        livePoseConfirmed = false
+        status = "Animazione conclusa. Servo disabilitati."
+    }
+
     private func readAutoplay() async throws {
         let response = try await serial.request("AUTO GET", timeout: 0.7)
         try applyAutoplay(response)
@@ -420,8 +450,14 @@ final class Controller: ObservableObject {
                     }
                     draftPlayhead = time
                     if fields[1] == "0" {
+                        let released = supportsServoRelease ? try await readServoRelease() : false
+                        guard !Task.isCancelled else { return }
                         stopDraftMonitor()
-                        status = "Riproduzione della bozza terminata."
+                        if released {
+                            noteServoRelease()
+                        } else {
+                            status = "Riproduzione della bozza terminata."
+                        }
                         return
                     }
                 } catch {

@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.5.3";
+constexpr char VERSION[] = "0.5.4";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -93,6 +93,18 @@ AutoplayConfig autoplay{30, 0, 1, {"blink"}};
 bool autonomous = false, autoPlaying = false;
 uint8_t playlistIndex = 0;
 uint32_t waitStarted = 0;
+
+constexpr char STARTUP_KEY[] = "startup-v1";
+constexpr uint32_t STARTUP_DELAY_MS = 2000;
+
+struct StartupConfig {
+    uint8_t enabled;
+    char code[16];
+};
+
+StartupConfig startup{0, "blink"};
+bool startupPending = false, startupPlaying = false;
+
 
 bool writePca(uint8_t address, const uint8_t *data, size_t count) {
     Wire.beginTransmission(PCA);
@@ -339,12 +351,41 @@ bool validAutoplay(const AutoplayConfig &config) {
     return true;
 }
 
+bool animationAvailable(const char *code) {
+    return !strcmp(code, "blink") || !strcmp(code, "scan") ||
+           (macroStorageReady && macros.isKey(code));
+}
+
 bool playlistAvailable(const AutoplayConfig &config) {
     for (int i = 0; i < config.count; ++i) {
-        const char *code = config.codes[i];
-        if (strcmp(code, "blink") && strcmp(code, "scan") &&
-            (!macroStorageReady || !macros.isKey(code))) return false;
+        if (!animationAvailable(config.codes[i])) return false;
     }
+    return true;
+}
+
+bool validStartup(const StartupConfig &config) {
+    return config.enabled <= 1 && memchr(config.code, '\0', sizeof(config.code)) && validCode(config.code);
+}
+
+void startupInfo() {
+    Serial.printf("STARTUP %u %s\n", startup.enabled, startup.code);
+}
+
+bool startupCommand(const char *input) {
+    if (!strcmp(input, "BOOT GET")) {
+        startupInfo();
+        return true;
+    }
+    if (autonomous || activeAxis != -1) return false;
+    int enabled, end;
+    StartupConfig next{};
+    if (sscanf(input, "BOOT SET %d %15s%n", &enabled, next.code, &end) != 2 ||
+        input[end] || enabled < 0 || enabled > 1) return false;
+    next.enabled = enabled;
+    if (!validStartup(next) || (next.enabled && !animationAvailable(next.code)) ||
+        preferences.putBytes(STARTUP_KEY, &next, sizeof(next)) != sizeof(next)) return false;
+    startup = next;
+    startupInfo();
     return true;
 }
 
@@ -357,6 +398,8 @@ bool storeAutoplay(const AutoplayConfig &config) {
 void takeControl() {
     autonomous = false;
     autoPlaying = false;
+    startupPending = false;
+    startupPlaying = false;
     stopServos();
 }
 
@@ -364,6 +407,8 @@ bool startAutoplay() {
     if (!stopServos()) return false;
     autonomous = true;
     autoPlaying = false;
+    startupPending = false;
+    startupPlaying = false;
     playlistIndex = 0;
     waitStarted = millis();
     return true;
@@ -371,7 +416,7 @@ bool startAutoplay() {
 
 void autoplayInfo() {
     Serial.printf("AUTOPLAY %u %u %u ", autoplay.enabled, autoplay.seconds,
-                  autonomous ? (autoPlaying ? 2 : 1) : 0);
+                  autonomous ? (autoPlaying || startupPlaying ? 2 : 1) : 0);
     if (!autoplay.count) Serial.print("-");
     for (int i = 0; i < autoplay.count; ++i) {
         Serial.printf("%s%s", i ? "," : "", autoplay.codes[i]);
@@ -420,8 +465,30 @@ bool autoplayCommand(const char *input) {
     return true;
 }
 
+void finishStartup(uint32_t now) {
+    startupPlaying = false;
+    autonomous = autoplay.enabled;
+    waitStarted = now;
+}
+
 void serviceAutoplay(uint32_t now) {
-    if (!autonomous || !autoplay.enabled || !healthy || !allAxesCalibrated()) return;
+    if (!autonomous || !healthy || !allAxesCalibrated()) return;
+    if (startupPending) {
+        if (now - waitStarted < STARTUP_DELAY_MS) return;
+        startupPending = false;
+        if (animationAvailable(startup.code) && arm(-2) && playNamedAnimation(startup.code)) {
+            startupPlaying = true;
+        } else {
+            stopServos();
+            finishStartup(now);
+        }
+        return;
+    }
+    if (startupPlaying) {
+        if (!animation && axesSettled()) finishStartup(now);
+        return;
+    }
+    if (!autoplay.enabled) return;
     if (autoPlaying) {
         if (animation || !axesSettled()) return;
         autoPlaying = false;
@@ -571,6 +638,7 @@ bool command(char *input) {
         return Update.write(data, length / 2) == length / 2;
     }
     if (!strncmp(input, "AUTO ", 5)) return autoplayCommand(input);
+    if (!strncmp(input, "BOOT ", 5)) return startupCommand(input);
     if (autonomous) return false;
     if (sscanf(input, "UPDATE %d%n", &a, &consumed) == 1 && !input[consumed] && a > 0) {
         disableOutputs();
@@ -683,6 +751,17 @@ void setup() {
         validAutoplay(saved)) {
         autoplay = saved;
         if (autoplay.enabled) startAutoplay();
+    }
+    StartupConfig savedStartup{};
+    if (preferences.getBytesLength(STARTUP_KEY) == sizeof(savedStartup) &&
+        preferences.getBytes(STARTUP_KEY, &savedStartup, sizeof(savedStartup)) == sizeof(savedStartup) &&
+        validStartup(savedStartup)) {
+        startup = savedStartup;
+        if (startup.enabled && healthy && allAxesCalibrated() && animationAvailable(startup.code)) {
+            autonomous = true;
+            startupPending = true;
+            waitStarted = millis();
+        }
     }
 }
 

@@ -1,5 +1,9 @@
 # Cronologia delle modifiche
 
+## 0.5.4
+
+- È possibile selezionare un’animazione da eseguire una sola volta all’accensione, con un flag salvato sul C3. Se è attivo anche Autoplay, la playlist parte dopo l’animazione di accensione e la pausa configurata.
+
 ## 0.5.3
 
 - STOP e il rilascio degli assi agiscono sui soli canali servo. La pupilla mantiene lo stato e si può comandare anche con gli assi disabilitati.

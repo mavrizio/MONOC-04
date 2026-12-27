@@ -45,3 +45,12 @@ Con app e firmware **0.5.0**, apri **Animazioni → Playlist autonoma**. La conf
 La playlist si ripete nell’ordine indicato. Se il flag resta attivo, alla prossima accensione il C3 parte dalla prima voce dopo la pausa. Per avviarla devono risultare calibrati tutti e cinque gli assi.
 
 **Connetti** interrompe l’autoplay e riprende il controllo manuale senza cambiare l’impostazione salvata. Se vuoi che resti fermo anche dopo il prossimo riavvio, premi **STOP** oppure disattiva **Abilita Autoplay** e salva sul C3.
+
+
+## Animazione di accensione
+
+Con app e firmware **0.5.4**, apri **Animazioni → Animazione di accensione**. Scegli una voce e attiva **Esegui una volta all’accensione**, poi premi **Salva animazione di accensione**. Una macro personalizzata deve essere già caricata sul C3. L’impostazione iniziale è disattivata.
+
+Il C3 avvia l’animazione circa due secondi dopo il boot se il PCA9685 risponde e tutti gli assi sono calibrati. Dopo l’ultimo movimento rilascia i servo. Se è attiva anche la playlist, a quel punto inizia la sua pausa e poi parte la prima voce. L’animazione di accensione si esegue anche con Autoplay disattivato. Per provarla, disconnetti l’app e riavvia il C3.
+
+**Connetti** o **STOP** interrompono l’eventuale animazione di accensione di quel boot. Per disabilitarla anche ai riavvii successivi, togli la spunta e salva di nuovo.

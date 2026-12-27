@@ -82,13 +82,14 @@ final class Controller: ObservableObject {
     @Published var status = "Collega MONOC al Mac tramite USB."
     @Published var busy = false
     @Published private(set) var autoplaySettings: AutoplaySettings?
+    @Published private(set) var startupAnimation: StartupAnimation?
     @Published private(set) var draftPlaying = false
     @Published private(set) var draftPlayhead: Int?
     @Published private(set) var livePoseConfirmed = false
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.3"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.4"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -132,6 +133,10 @@ final class Controller: ObservableObject {
                 if supportsAutoplay {
                     _ = try await serial.request("AUTO TAKE", timeout: 0.7)
                     try await readAutoplay()
+                }
+                if supportsStartupAnimation {
+                    let response = try await serial.request("BOOT GET", timeout: 0.7)
+                    try applyStartup(response)
                 }
                 return
             } catch {
@@ -221,6 +226,7 @@ final class Controller: ObservableObject {
         await serial.closePort()
         lid = nil
         autoplaySettings = nil
+        startupAnimation = nil
         version = nil
         armed = nil
         servoCommand = nil
@@ -342,6 +348,33 @@ final class Controller: ObservableObject {
         guard let version else { return false }
         let parts = version.split(separator: ".").compactMap { Int($0) }
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 0])
+    }
+
+    private var supportsStartupAnimation: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 4])
+    }
+
+    private func applyStartup(_ response: [String]) throws {
+        guard let line = response.first, let settings = StartupAnimation(reply: line) else {
+            throw MonocError.message("Il C3 non ha restituito le impostazioni di accensione.")
+        }
+        startupAnimation = settings
+    }
+
+    func saveStartupAnimation(_ settings: StartupAnimation) async {
+        await perform {
+            guard supportsStartupAnimation, AutoplaySettings.validCode(settings.code), armed == nil else { return }
+            do {
+                let reply = try await serial.request("BOOT SET \(settings.enabled ? 1 : 0) \(settings.code)")
+                try applyStartup(reply)
+            } catch {
+                throw MonocError.message("Impostazione di accensione non salvata. Se la macro è personalizzata, verifica di averla caricata sul C3.")
+            }
+            status = settings.enabled ? "Animazione di accensione salvata. Partirà al prossimo riavvio." :
+                "Animazione di accensione disattivata."
+        }
     }
 
     var supportsIndependentPupil: Bool {

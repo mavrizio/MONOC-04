@@ -2,7 +2,7 @@
 
 Robot animatronico da banco con cinque servo e una pupilla rossa. Un ESP32-C3 SuperMini controlla il PCA9685 nella testa. L’app nativa macOS permette di calibrare gli assi, creare animazioni e aggiornare il firmware via USB.
 
-**Versione di banco corrente: 0.5.3.** [Scarica app e firmware da GitHub Releases](https://github.com/mavrizio/MONOC-04/releases/latest).
+**Versione di banco corrente: 0.5.4.** [Scarica app e firmware da GitHub Releases](https://github.com/mavrizio/MONOC-04/releases/latest).
 
 ## Da dove partire
 
@@ -11,6 +11,7 @@ Robot animatronico da banco con cinque servo e una pupilla rossa. Un ESP32-C3 Su
 | Collegare il SuperMini, il PCA9685 e i servo | [Collegamenti e primo avvio](docs/collegamenti.md) |
 | Calibrare un asse o la palpebra | [Calibrazione](docs/collegamenti.md#calibrazione) |
 | Registrare, provare e salvare una scansione | [Editor delle animazioni](docs/animazioni.md) |
+| Configurare una singola animazione di avvio | [Animazione di accensione](docs/animazioni.md#animazione-di-accensione) |
 | Far ripetere una playlist al C3 senza il Mac | [Playlist autonoma](docs/animazioni.md#playlist-autonoma) |
 | Installare l’app, aggiornare il C3 o recuperarlo via BOOT | [Installazione, aggiornamenti e release](docs/release.md) |
 | Richiamare una macro da un host USB | [Protocollo seriale](docs/protocollo.md) |

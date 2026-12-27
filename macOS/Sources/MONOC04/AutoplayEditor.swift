@@ -23,10 +23,26 @@ struct AutoplaySettings: Equatable {
             codes.allSatisfy(Self.validCode)
     }
 
-    private static func validCode(_ code: String) -> Bool {
+    static func validCode(_ code: String) -> Bool {
         let bytes = code.utf8
         guard let first = bytes.first, (97...122).contains(first), bytes.count <= 15 else { return false }
         return bytes.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }
+    }
+}
+
+struct StartupAnimation: Equatable {
+    var enabled = false
+    var code = "blink"
+
+    init() {}
+
+    init?(reply: String) {
+        let fields = reply.split(separator: " ")
+        guard fields.count == 3, fields[0] == "STARTUP",
+              fields[1] == "0" || fields[1] == "1",
+              AutoplaySettings.validCode(String(fields[2])) else { return nil }
+        enabled = fields[1] == "1"
+        code = String(fields[2])
     }
 }
 
@@ -36,6 +52,7 @@ struct AutoplayEditor: View {
 
     @AppStorage("motionMacrosV1") private var storedMacros = Data()
     @State private var draft = AutoplaySettings()
+    @State private var startup = StartupAnimation()
     @State private var confirmStart = false
 
     private var library: [MotionMacro] {
@@ -47,6 +64,10 @@ struct AutoplayEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let saved = controller.startupAnimation {
+                startupEditor(saved: saved)
+                Divider()
+            }
             Text("Playlist autonoma").font(font.weight(.semibold))
             if let settings = controller.autoplaySettings {
                 editor(saved: settings)
@@ -56,7 +77,13 @@ struct AutoplayEditor: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .onAppear { if let settings = controller.autoplaySettings { draft = settings } }
+        .onAppear {
+            if let settings = controller.autoplaySettings { draft = settings }
+            if let settings = controller.startupAnimation { startup = settings }
+        }
+        .onChange(of: controller.startupAnimation) { _, value in
+            if let value { startup = value }
+        }
         .onChange(of: controller.autoplaySettings) { _, value in
             if let value { draft = value }
         }
@@ -64,6 +91,29 @@ struct AutoplayEditor: View {
             Button("Avvia e disconnetti") { Task { await controller.startAutoplay() } }
         } message: {
             Text("Il C3 avvierà la prima animazione tra \(draft.seconds) secondi. Riconnetti l’app per fermare l’autoplay e riprendere il controllo.")
+        }
+    }
+
+    private func startupEditor(saved: StartupAnimation) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Animazione di accensione").font(font.weight(.semibold))
+            Toggle("Esegui una volta all’accensione", isOn: $startup.enabled)
+            Picker("Animazione", selection: $startup.code) {
+                if !library.contains(where: { $0.code == startup.code }) {
+                    Text(startup.code).tag(startup.code)
+                }
+                ForEach(library) { macro in
+                    Text("\(macro.name) · \(macro.code)").tag(macro.code)
+                }
+            }
+            Button("Salva animazione di accensione") {
+                let settings = startup
+                Task { await controller.saveStartupAnimation(settings) }
+            }
+            .disabled(startup == saved || controller.armed != nil || controller.busy)
+            Text(controller.armed != nil ? "Ferma gli assi prima di salvare."
+                 : "Parte al prossimo riavvio del C3, prima dell’eventuale playlist.")
+                .foregroundStyle(.secondary)
         }
     }
 

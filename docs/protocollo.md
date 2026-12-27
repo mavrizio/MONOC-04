@@ -58,3 +58,10 @@ Dal firmware 0.5.0 i comandi Autoplay condividono la stessa interfaccia ASCII.
 | `STOP` | Ferma e disabilita l’autoplay anche al riavvio, oltre a disabilitare le uscite. |
 
 Il C3 attende l’intervallo prima della prima voce e fra la conclusione di una voce e l’inizio della successiva. In modalità autonoma non richiede `PING`. Nel controllo manuale continua ad applicarsi la scadenza di 1,8 secondi.
+
+
+## Animazione di accensione
+
+Dal firmware 0.5.4, `BOOT GET` restituisce `STARTUP abilitato codice`. Con uscite disabilitate e in controllo manuale, `BOOT SET abilitato codice` memorizza il flag 0 o 1 e il codice della macro. Con flag attivo, la macro deve già essere disponibile sul C3.
+
+Il salvataggio vale dal prossimo riavvio. Il C3 attende due secondi prima di avviare la macro e la esegue una sola volta. Se Autoplay è attivo, la sua pausa parte dopo la conclusione della macro di accensione. `AUTO TAKE` e `STOP` annullano l’eventuale esecuzione di quel boot. Il flag di accensione resta configurabile tramite `BOOT SET`.

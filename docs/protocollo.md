@@ -7,7 +7,7 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `INFO` | `MONOC04 versione 1 pca` e cinque righe `AXIS indice minimo centro massimo velocità invertito salvato`. |
 | `PING` | Mantiene attive le uscite. Inviare ogni 500 ms. |
 | `STATE` | Dal firmware 0.5.1, restituisce `MOTION asse rilascio`. `asse` vale −1 senza servo abilitati, −2 con tutti abilitati o l’indice del singolo asse. `rilascio` vale 1 dopo il rilascio automatico. Vale anche come segnale di presenza. |
-| `STOP` | Disabilita OE, annulla l’animazione e interrompe un aggiornamento ancora in scrittura. |
+| `STOP` | Interrompe il movimento e un aggiornamento ancora in scrittura. Dal firmware 0.5.3 disattiva CH0–CH4 mantenendo il valore di CH5. |
 | `ARM indice` | Abilita un asse al centro per il collaudo. |
 | `ARM ALL` | Abilita tutti gli assi al centro dopo aver verificato le cinque calibrazioni. |
 | `CAL indice minimo centro massimo velocità invertito` | Salva la calibrazione in NVS con uscite bloccate. Impulsi in µs, velocità in µs/s, inversione 0 o 1. |
@@ -23,12 +23,12 @@ CDC ESP32-C3, 115200 nella configurazione host, ASCII con LF. Un comando alla vo
 | `MSAVE` | Salva o sostituisce la macro nel C3 dopo aver ricevuto tutte le pose dichiarate, da 2 a 64 per macro. |
 | `PLAY codice` | Esegue una macro salvata quando tutti gli assi sono abilitati. |
 | `MDELETE codice` | Elimina una macro con le uscite disabilitate. |
-| `LED 0`, `LED 1` | Imposta il livello elettrico del canale pupilla. Sul cablaggio attivo basso di MONOC, `LED 0` accende e `LED 1` spegne. Richiede almeno un asse abilitato. |
+| `LED 0`, `LED 1` | Imposta il livello elettrico del canale pupilla. Sul cablaggio attivo basso di MONOC, `LED 0` accende e `LED 1` spegne. Dal firmware 0.5.3 funziona anche con i servo disabilitati. |
 | `UPDATE byte` | Disabilita le uscite e apre lo slot applicativo inattivo. |
 | `DATA hex` | Invia dati come esadecimale minuscolo. Il parser accetta fino a 256 byte, mentre l’app invia blocchi da 96 byte per rientrare nella coda di ricezione USB anche sui firmware precedenti. Attendi `OK` prima del blocco successivo. |
 | `END` | Completa l’immagine, seleziona lo slot e riavvia dopo la risposta. |
 
-Dopo 1,8 secondi senza un comando valido il firmware alza OE. Dopo 15 secondi senza traffico durante l’aggiornamento il firmware interrompe la scrittura. Il protocollo presume accesso fisico alla USB e un solo processo host.
+Dopo 1,8 secondi senza un comando valido il C3 ferma i servo in modalità manuale. Dal firmware 0.5.3 lascia attivo CH5 e usa OE per bloccare tutte le uscite se il comando I²C fallisce. Dopo 15 secondi senza traffico durante l’aggiornamento il firmware interrompe la scrittura. Il protocollo presume accesso fisico alla USB e un solo processo host.
 
 ## Macro personalizzate
 

@@ -1,5 +1,9 @@
 # Cronologia delle modifiche
 
+## 0.5.3
+
+- STOP e il rilascio degli assi agiscono sui soli canali servo. La pupilla mantiene lo stato e si può comandare anche con gli assi disabilitati.
+
 ## 0.5.2
 
 - **Riproduci bozza** mantiene gli assi abilitati al termine della prova, così l’editing può continuare dalla posa finale. Il rilascio automatico resta attivo per le animazioni richiamate con `PLAY` e per l’Autoplay.

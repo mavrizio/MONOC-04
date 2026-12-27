@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.5.2";
+constexpr char VERSION[] = "0.5.3";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -110,17 +110,40 @@ bool pwm(int channel, int on, int off) {
     return writePca(6 + 4 * channel, bytes, sizeof(bytes));
 }
 
-void disableOutputs() {
-    digitalWrite(OE, HIGH);
+void clearMotion() {
     activeAxis = -1;
     releaseAfterAnimation = false;
     servosReleased = false;
-    lastTimelinePupil = -1;
     animation = 0;
     expectedPoses = 0;
-    for (int i = 0; i <= AXES; ++i) {
-        if (!pwm(i, 0, 4096)) healthy = false;
+}
+
+bool servoChannelsOff() {
+    // Auto-increment from LED0_ON_L through LED4_OFF_H. CH5 is untouched.
+    uint8_t bytes[AXES * 4]{};
+    for (int i = 0; i < AXES; ++i) bytes[i * 4 + 3] = 0x10;
+    return writePca(6, bytes, sizeof(bytes));
+}
+
+void disableOutputs() {
+    digitalWrite(OE, HIGH);
+    clearMotion();
+    lastTimelinePupil = -1;
+    if (!servoChannelsOff()) healthy = false;
+    // Leave the active-low pupil set to off when OE is eventually released.
+    if (!pwm(AXES, 4096, 0)) healthy = false;
+}
+
+bool stopServos() {
+    clearMotion();
+    if (!healthy || !servoChannelsOff()) {
+        healthy = false;
+        disableOutputs();
+        return false;
     }
+    // CH0–CH4 are now static low. Keep CH5 under its own PWM control.
+    digitalWrite(OE, LOW);
+    return true;
 }
 
 bool axesSettled() {
@@ -131,17 +154,7 @@ bool axesSettled() {
 }
 
 void releaseServos() {
-    for (int i = 0; i < AXES; ++i) {
-        if (!pwm(i, 0, 4096)) {
-            healthy = false;
-            disableOutputs();
-            return;
-        }
-    }
-    // Leave OE enabled so the separate pupil channel retains its last cue.
-    activeAxis = -1;
-    releaseAfterAnimation = false;
-    servosReleased = true;
+    servosReleased = stopServos();
 }
 
 bool setLedLevel(int level) {
@@ -195,13 +208,11 @@ bool allAxesCalibrated() {
 }
 
 bool arm(int axis) {
-    disableOutputs();
-    if (!healthy || (axis == -2 && !allAxesCalibrated())) return false;
+    if (!stopServos() || (axis == -2 && !allAxesCalibrated())) return false;
     for (int i = 0; i < AXES; ++i) {
         current[i] = target[i] = neutral(i);
     }
     activeAxis = axis;
-    digitalWrite(OE, LOW);
     return true;
 }
 
@@ -346,15 +357,16 @@ bool storeAutoplay(const AutoplayConfig &config) {
 void takeControl() {
     autonomous = false;
     autoPlaying = false;
-    disableOutputs();
+    stopServos();
 }
 
-void startAutoplay() {
-    disableOutputs();
+bool startAutoplay() {
+    if (!stopServos()) return false;
     autonomous = true;
     autoPlaying = false;
     playlistIndex = 0;
     waitStarted = millis();
+    return true;
 }
 
 void autoplayInfo() {
@@ -392,8 +404,7 @@ bool autoplayCommand(const char *input) {
     }
     if (!strcmp(input, "AUTO RUN") && autoplay.enabled && healthy && allAxesCalibrated() &&
         playlistAvailable(autoplay)) {
-        startAutoplay();
-        return true;
+        return startAutoplay();
     }
     int enabled, seconds, end;
     char list[MAX_PLAYLIST * 16];
@@ -437,7 +448,7 @@ void serviceAutoplay(uint32_t now) {
             return;
         }
     }
-    disableOutputs();
+    stopServos();
 }
 
 bool stagePoint(const char *input, bool preview) {
@@ -532,9 +543,9 @@ bool command(char *input) {
         return true;
     }
     if (!strcmp(input, "STOP")) {
-        takeControl();
         if (updating) Update.abort();
         updating = false;
+        takeControl();
         if (!autoplay.enabled) return true;
         AutoplayConfig stopped = autoplay;
         stopped.enabled = 0;
@@ -544,6 +555,7 @@ bool command(char *input) {
         if (!strcmp(input, "END")) {
             updating = false;
             restarting = Update.end();
+            if (!restarting) stopServos();
             return restarting;
         }
         if (strncmp(input, "DATA ", 5)) return false;
@@ -563,6 +575,7 @@ bool command(char *input) {
     if (sscanf(input, "UPDATE %d%n", &a, &consumed) == 1 && !input[consumed] && a > 0) {
         disableOutputs();
         updating = Update.begin(a);
+        if (!updating) stopServos();
         return updating;
     }
     if (input[0] == 'M' && strncmp(input, "MOVE ", 5)) return macroCommand(input);
@@ -621,7 +634,7 @@ bool command(char *input) {
         return true;
     }
     if (sscanf(input, "LED %d%n", &a, &consumed) == 1 && !input[consumed] &&
-        activeAxis != -1 && (a == 0 || a == 1)) {
+        (a == 0 || a == 1)) {
         lastTimelinePupil = -1;
         return setLedLevel(a);
     }
@@ -644,6 +657,7 @@ void setup() {
     healthy = reg(0, 0x30) && reg(0xfe, 121) && reg(1, 0x04) && reg(0, 0x20);
     delay(1);
     disableOutputs();
+    if (healthy) digitalWrite(OE, LOW);
     preferences.begin("monoc-v1", false);
     macroStorageReady = macros.begin("monoc-macro-v1", false);
     for (int i = 0; i < AXES; ++i) {
@@ -696,11 +710,12 @@ void loop() {
     if (updating && now - traffic > UPDATE_TIMEOUT_MS) {
         Update.abort();
         updating = false;
+        stopServos();
     }
     serviceAutoplay(now);
     if (activeAxis == -1) return;
     if (!autonomous && now - traffic > LEASE_MS) {
-        disableOutputs();
+        stopServos();
         return;
     }
     if (now - tick < 20) return;

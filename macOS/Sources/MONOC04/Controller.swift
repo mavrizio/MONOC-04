@@ -88,7 +88,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.2"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.3"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -342,6 +342,12 @@ final class Controller: ObservableObject {
         guard let version else { return false }
         let parts = version.split(separator: ".").compactMap { Int($0) }
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 0])
+    }
+
+    var supportsIndependentPupil: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 3])
     }
 
     private var supportsServoRelease: Bool {

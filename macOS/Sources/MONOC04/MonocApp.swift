@@ -478,7 +478,7 @@ struct ControlPanel: View {
             buttonRow {
                 action("Accendi pupilla", "LED 0")
                 action("Spegni pupilla", "LED 1")
-            }.disabled(!ready || controller.armed == nil)
+            }.disabled(!ready || (controller.armed == nil && !controller.supportsIndependentPupil))
             Divider()
             AutoplayEditor(controller: controller, font: textFont(13))
             Divider()

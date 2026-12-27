@@ -42,3 +42,18 @@ Nell’editor i cursori inviano `POSE` durante il trascinamento quando tutti gli
 Dal firmware 0.4.0, i campi opzionali `pupilla` valgono `-1` per mantenere lo stato, `0` per spegnere e `1` per accendere. Il firmware applica il cambio di stato quando raggiunge il punto della timeline, usando la stessa polarità dei pulsanti dell’app. Le pose registrate prima della 0.4.0 mantengono lo stato della pupilla.
 
 Con tutti gli assi abilitati, `TBEGIN numero_pose` prepara una bozza e sospende la riproduzione in corso. Invia le pose tramite `TPOINT ms x y palpebra bocca collo pupilla`, poi `TPLAY 0` per eseguirla una volta oppure `TPLAY 1` per ripeterla. La bozza resta in RAM. `TSTATUS` restituisce `TIMELINE in_esecuzione ms`; il tempo è quello nominale della timeline, anche quando il C3 estende un tratto per rispettare la velocità. `THALT` ferma la riproduzione mantenendo la posa corrente. `STOP` disabilita le uscite. Continua a inviare il normale `PING` durante le prove.
+
+
+## Playlist autonoma
+
+Dal firmware 0.5.0 i comandi Autoplay condividono la stessa interfaccia ASCII.
+
+| Comando | Comportamento |
+| --- | --- |
+| `AUTO GET` | Restituisce `AUTOPLAY abilitato pausa stato codici`. `stato` è 0 in controllo manuale, 1 in attesa, 2 in riproduzione autonoma. |
+| `AUTO TAKE` | Ferma l’autoplay corrente e disabilita le uscite. Conserva flag e playlist. Invia questo comando prima di assumere il controllo da un host USB. |
+| `AUTO SET abilitato secondi codici` | Memorizza flag 0 o 1, pausa 1–3600 s e fino a otto codici separati da virgola. Usa `-` per una lista vuota a flag spento. Richiede controllo manuale e uscite disabilitate. |
+| `AUTO RUN` | Affida il controllo al C3. Richiede flag attivo, macro presenti, uscite funzionanti e tutti gli assi calibrati. |
+| `STOP` | Ferma e disabilita l’autoplay anche al riavvio, oltre a disabilitare le uscite. |
+
+Il C3 attende l’intervallo prima della prima voce e fra la conclusione di una voce e l’inizio della successiva. In modalità autonoma non richiede `PING`. Nel controllo manuale continua ad applicarsi la scadenza di 1,8 secondi.

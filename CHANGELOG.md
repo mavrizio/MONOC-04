@@ -1,5 +1,11 @@
 # Cronologia delle modifiche
 
+## 0.5.0
+
+- Playlist autonoma sul C3 con interruttore persistente, pausa configurabile e fino a otto voci.
+- Configurazione e avvio dal Mac. Dopo l’avvio il C3 ripete la playlist senza USB dati.
+- La riconnessione dell’app riprende il controllo manuale. STOP disabilita Autoplay anche al riavvio.
+
 ## 0.4.0
 
 - Editor con posa di lavoro, anteprima dal vivo, registrazione, sostituzione e spostamento delle pose sulla timeline.

@@ -13,7 +13,7 @@ La [release pubblica](https://github.com/mavrizio/MONOC-04/releases/latest) dist
 2. Per l’app, premi **Scarica e apri il DMG**, chiudi la versione in uso e sostituiscila con quella del DMG. Se usi una build del progetto, chiudi l’istanza in uso e riapri direttamente `dist/MONOC-04.app`.
 3. Per il C3, collega MONOC, lascia spento il rail dei servo e premi **Aggiorna ESP32-C3**. Mantieni collegata la USB durante tutte le fasi. La barra al 100% indica che il trasferimento è finito. Attendi **Aggiornamento completato**, che compare dopo la verifica della versione avviata.
 
-Prima di trasferire il firmware, l’app salva una copia JSON della calibrazione in `~/Library/Application Support/MONOC-04/`. L’aggiornamento scrive nello slot applicativo inattivo e conserva la partizione NVS che contiene calibrazione e macro. App e firmware **0.4.0** sono necessari per la riproduzione della bozza e la traccia della pupilla.
+Prima di trasferire il firmware, l’app salva una copia JSON della calibrazione in `~/Library/Application Support/MONOC-04/`. L’aggiornamento scrive nello slot applicativo inattivo e conserva la partizione NVS che contiene calibrazione, macro e impostazioni Autoplay. App e firmware **0.4.0** sono necessari per la riproduzione della bozza e la traccia della pupilla. Per configurare ed eseguire la playlist autonoma servono app e firmware **0.5.0**.
 
 ## Primo flash e recupero
 

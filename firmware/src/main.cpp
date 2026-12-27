@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.4.0";
+constexpr char VERSION[] = "0.5.0";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -77,6 +77,22 @@ int segmentStart[AXES], segmentEnd[AXES];
 uint32_t segmentTick = 0, segmentTicks = 0, macroTime = 0;
 int lastTimelinePupil = -1;
 
+constexpr uint8_t MAX_PLAYLIST = 8;
+constexpr uint16_t MAX_AUTOPLAY_SECONDS = 3600;
+constexpr char AUTOPLAY_KEY[] = "autoplay-v1";
+
+struct AutoplayConfig {
+    uint16_t seconds;
+    uint8_t enabled;
+    uint8_t count;
+    char codes[MAX_PLAYLIST][16];
+};
+
+AutoplayConfig autoplay{30, 0, 1, {"blink"}};
+bool autonomous = false, autoPlaying = false;
+uint8_t playlistIndex = 0;
+uint32_t waitStarted = 0;
+
 bool writePca(uint8_t address, const uint8_t *data, size_t count) {
     Wire.beginTransmission(PCA);
     Wire.write(address);
@@ -145,11 +161,18 @@ int neutral(int axis) {
     return axis == LID && lidReady() ? lid.open : limits[axis].center;
 }
 
+bool allAxesCalibrated() {
+    if (!lidReady()) return false;
+    for (int i = 0; i < AXES; ++i) {
+        if (i != LID && !calibrated[i]) return false;
+    }
+    return true;
+}
+
 bool arm(int axis) {
     disableOutputs();
-    if (!healthy) return false;
+    if (!healthy || (axis == -2 && !allAxesCalibrated())) return false;
     for (int i = 0; i < AXES; ++i) {
-        if (axis == -2 && (i == LID ? !lidReady() : !calibrated[i])) return false;
         current[i] = target[i] = neutral(i);
     }
     activeAxis = axis;
@@ -266,6 +289,123 @@ bool playNamedAnimation(const char *code) {
     return true;
 }
 
+bool validAutoplay(const AutoplayConfig &config) {
+    if (config.enabled > 1 || config.seconds == 0 || config.seconds > MAX_AUTOPLAY_SECONDS ||
+        config.count > MAX_PLAYLIST || (config.enabled && config.count == 0)) return false;
+    for (int i = 0; i < config.count; ++i) {
+        const auto &code = config.codes[i];
+        if (!memchr(code, '\0', sizeof(code)) || !validCode(code)) return false;
+    }
+    return true;
+}
+
+bool playlistAvailable(const AutoplayConfig &config) {
+    for (int i = 0; i < config.count; ++i) {
+        const char *code = config.codes[i];
+        if (strcmp(code, "blink") && strcmp(code, "scan") &&
+            (!macroStorageReady || !macros.isKey(code))) return false;
+    }
+    return true;
+}
+
+bool storeAutoplay(const AutoplayConfig &config) {
+    if (preferences.putBytes(AUTOPLAY_KEY, &config, sizeof(config)) != sizeof(config)) return false;
+    autoplay = config;
+    return true;
+}
+
+void takeControl() {
+    autonomous = false;
+    autoPlaying = false;
+    disableOutputs();
+}
+
+void startAutoplay() {
+    disableOutputs();
+    autonomous = true;
+    autoPlaying = false;
+    playlistIndex = 0;
+    waitStarted = millis();
+}
+
+void autoplayInfo() {
+    Serial.printf("AUTOPLAY %u %u %u ", autoplay.enabled, autoplay.seconds,
+                  autonomous ? (autoPlaying ? 2 : 1) : 0);
+    if (!autoplay.count) Serial.print("-");
+    for (int i = 0; i < autoplay.count; ++i) {
+        Serial.printf("%s%s", i ? "," : "", autoplay.codes[i]);
+    }
+    Serial.println();
+}
+
+bool parsePlaylist(char *list, AutoplayConfig &config) {
+    if (!strcmp(list, "-")) return true;
+    while (*list) {
+        if (config.count == MAX_PLAYLIST) return false;
+        char *next = strchr(list, ',');
+        if (next) *next = 0;
+        if (!validCode(list)) return false;
+        strcpy(config.codes[config.count++], list);
+        if (!next) return true;
+        list = next + 1;
+    }
+    return false;
+}
+
+bool autoplayCommand(const char *input) {
+    if (!strcmp(input, "AUTO GET")) {
+        autoplayInfo();
+        return true;
+    }
+    if (!strcmp(input, "AUTO TAKE")) {
+        takeControl();
+        return true;
+    }
+    if (!strcmp(input, "AUTO RUN") && autoplay.enabled && healthy && allAxesCalibrated() &&
+        playlistAvailable(autoplay)) {
+        startAutoplay();
+        return true;
+    }
+    int enabled, seconds, end;
+    char list[MAX_PLAYLIST * 16];
+    if (autonomous || activeAxis != -1) return false;
+    if (sscanf(input, "AUTO SET %d %d %127s%n", &enabled, &seconds, list, &end) != 3 ||
+        input[end] || enabled < 0 || enabled > 1 || seconds < 1 || seconds > MAX_AUTOPLAY_SECONDS) return false;
+    AutoplayConfig config{};
+    config.enabled = enabled;
+    config.seconds = seconds;
+    if (!parsePlaylist(list, config) || !validAutoplay(config) ||
+        (config.enabled && !playlistAvailable(config)) || !storeAutoplay(config)) return false;
+    autoplayInfo();
+    return true;
+}
+
+void serviceAutoplay(uint32_t now) {
+    if (!autonomous || !autoplay.enabled || !healthy || !allAxesCalibrated()) return;
+    if (autoPlaying) {
+        if (animation) return;
+        for (int i = 0; i < AXES; ++i) {
+            if (current[i] != target[i]) return;
+        }
+        autoPlaying = false;
+        waitStarted = now;
+        return;
+    }
+    if (now - waitStarted < uint32_t(autoplay.seconds) * 1000) return;
+    waitStarted = now;
+    if (activeAxis == -1 && !arm(-2)) return;
+    // A missing or unreadable macro must not block other entries.
+    for (int i = 0; i < autoplay.count; ++i) {
+        const char *code = autoplay.codes[playlistIndex];
+        playlistIndex = (playlistIndex + 1) % autoplay.count;
+        if (playNamedAnimation(code)) {
+            autoPlaying = true;
+            return;
+        }
+    }
+    disableOutputs();
+}
+
 bool stagePoint(const char *input, bool preview) {
     if (stagedPreview != preview || stagedCount >= expectedPoses) return false;
     int ms, values[AXES], pupil = -1, end;
@@ -354,10 +494,13 @@ bool command(char *input) {
         return true;
     }
     if (!strcmp(input, "STOP")) {
-        disableOutputs();
+        takeControl();
         if (updating) Update.abort();
         updating = false;
-        return true;
+        if (!autoplay.enabled) return true;
+        AutoplayConfig stopped = autoplay;
+        stopped.enabled = 0;
+        return storeAutoplay(stopped);
     }
     if (updating) {
         if (!strcmp(input, "END")) {
@@ -377,6 +520,8 @@ bool command(char *input) {
         }
         return Update.write(data, length / 2) == length / 2;
     }
+    if (!strncmp(input, "AUTO ", 5)) return autoplayCommand(input);
+    if (autonomous) return false;
     if (sscanf(input, "UPDATE %d%n", &a, &consumed) == 1 && !input[consumed] && a > 0) {
         disableOutputs();
         updating = Update.begin(a);
@@ -476,6 +621,13 @@ void setup() {
         validLid(value.closed, value.open)) {
         lid = value;
     }
+    AutoplayConfig saved{};
+    if (preferences.getBytesLength(AUTOPLAY_KEY) == sizeof(saved) &&
+        preferences.getBytes(AUTOPLAY_KEY, &saved, sizeof(saved)) == sizeof(saved) &&
+        validAutoplay(saved)) {
+        autoplay = saved;
+        if (autoplay.enabled) startAutoplay();
+    }
 }
 
 void loop() {
@@ -503,8 +655,9 @@ void loop() {
         Update.abort();
         updating = false;
     }
+    serviceAutoplay(now);
     if (activeAxis == -1) return;
-    if (now - traffic > LEASE_MS) {
+    if (!autonomous && now - traffic > LEASE_MS) {
         disableOutputs();
         return;
     }

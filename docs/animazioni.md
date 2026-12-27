@@ -30,3 +30,16 @@ Apri **Scansione** e attiva l’anteprima. Seleziona un punto in cui lo sguardo 
 I pulsanti rapidi di Scansione e Battito richiamano l’eventuale copia personalizzata presente sul C3. **Ripristina l’originale sul Mac** ripristina la copia modificabile. Per riportare anche il pulsante rapido al comportamento di fabbrica, premi **STOP** e usa **Elimina dal C3** sulla macro predefinita.
 
 Un host USB può abilitare gli assi con `ARM ALL` e richiamare la copia presente sul C3 con `PLAY scan`, continuando a inviare il segnale di presenza. Per i messaggi completi e i tempi, vedi il [protocollo seriale](protocollo.md).
+
+
+## Playlist autonoma
+
+Con app e firmware **0.5.0**, apri **Animazioni → Playlist autonoma**. La configurazione iniziale contiene solo **Battito della palpebra** (`blink`), con una pausa di 30 secondi e Autoplay disabilitato.
+
+1. Premi **STOP** se gli assi sono attivi. Scegli le animazioni con **Aggiungi alla playlist**. Puoi usare Battito, Scansione o le macro già caricate sul C3 e riordinare fino a otto voci.
+2. Imposta la **pausa tra le animazioni** da 1 a 3600 secondi, attiva **Abilita Autoplay** e premi **Salva playlist sul C3**. La prima animazione parte dopo la pausa impostata. Le successive partono dopo la conclusione della precedente e un’altra pausa.
+3. Premi **Avvia e disconnetti** per affidare la riproduzione al C3. Lascia alimentati il C3 e i servo. Se la USB del Mac è l’unica fonte di alimentazione per il C3, serve un’altra fonte prima di scollegare il cavo.
+
+La playlist si ripete nell’ordine indicato. Se il flag resta attivo, alla prossima accensione il C3 parte dalla prima voce dopo la pausa. Per avviarla devono risultare calibrati tutti e cinque gli assi.
+
+**Connetti** interrompe l’autoplay e riprende il controllo manuale senza cambiare l’impostazione salvata. Se vuoi che resti fermo anche dopo il prossimo riavvio, premi **STOP** oppure disattiva **Abilita Autoplay** e salva sul C3.

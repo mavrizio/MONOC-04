@@ -81,13 +81,14 @@ final class Controller: ObservableObject {
     @Published private(set) var servoCommand: ServoCommand?
     @Published var status = "Collega MONOC al Mac tramite USB."
     @Published var busy = false
+    @Published private(set) var autoplaySettings: AutoplaySettings?
     @Published private(set) var draftPlaying = false
     @Published private(set) var draftPlayhead: Int?
     @Published private(set) var livePoseConfirmed = false
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.0"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.0"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -111,6 +112,7 @@ final class Controller: ObservableObject {
                 try await probeFirmware()
             } catch {
                 await serial.closePort()
+                await clearConnection()
                 guard SerialLink.isEspressifNativeUSB(path) else { throw error }
                 status = "Il C3 non risponde. Tento un riavvio via USB."
                 try await serial.resetNativeUSB(path)
@@ -127,6 +129,10 @@ final class Controller: ObservableObject {
             await serial.discardInput()
             do {
                 try await readInfo(timeout: 0.7)
+                if supportsAutoplay {
+                    _ = try await serial.request("AUTO TAKE", timeout: 0.7)
+                    try await readAutoplay()
+                }
                 return
             } catch {
                 if attempt == 2 { throw error }
@@ -142,7 +148,7 @@ final class Controller: ObservableObject {
                 try await probeFirmware()
                 return
             } catch {
-                await serial.closePort()
+                await clearConnection()
                 if attempt == 2, recoverOnce, SerialLink.isEspressifNativeUSB(port) {
                     try? await serial.resetNativeUSB(port)
                 }
@@ -188,7 +194,7 @@ final class Controller: ObservableObject {
 
     func disconnect() async {
         await perform {
-            if version != nil { _ = try? await serial.request("STOP") }
+            if version != nil { _ = try? await serial.request(supportsAutoplay ? "AUTO TAKE" : "STOP") }
             await clearConnection()
             status = "Disconnesso."
         }
@@ -202,7 +208,7 @@ final class Controller: ObservableObject {
             try? await Task.sleep(for: .milliseconds(100))
         }
         heartbeat?.cancel()
-        if version != nil { _ = try? await serial.request("STOP", timeout: 0.6) }
+        if version != nil { _ = try? await serial.request(supportsAutoplay ? "AUTO TAKE" : "STOP", timeout: 0.6) }
         await clearConnection()
     }
 
@@ -214,6 +220,7 @@ final class Controller: ObservableObject {
         heartbeat = nil
         await serial.closePort()
         lid = nil
+        autoplaySettings = nil
         version = nil
         armed = nil
         servoCommand = nil
@@ -240,14 +247,19 @@ final class Controller: ObservableObject {
 
     func send(_ command: String, armState: Int? = nil, stops: Bool = false) async {
         await perform {
+            if stops {
+                stopDraftMonitor()
+                livePoseConfirmed = false
+                armed = nil
+                servoCommand = nil
+            }
             _ = try await serial.request(command)
             if stops || command == "NEUTRAL" || command.hasPrefix("PLAY ") {
                 stopDraftMonitor()
                 livePoseConfirmed = false
             }
-            if stops {
-                armed = nil
-                servoCommand = nil
+            if stops, supportsAutoplay {
+                try await readAutoplay()
             }
             if let armState {
                 armed = armState
@@ -317,6 +329,47 @@ final class Controller: ObservableObject {
         guard let version else { return false }
         let parts = version.split(separator: ".").compactMap { Int($0) }
         return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 4, 0])
+    }
+
+    var supportsAutoplay: Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").compactMap { Int($0) }
+        return parts.count == 3 && !parts.lexicographicallyPrecedes([0, 5, 0])
+    }
+
+    private func readAutoplay() async throws {
+        let response = try await serial.request("AUTO GET", timeout: 0.7)
+        try applyAutoplay(response)
+    }
+
+    private func applyAutoplay(_ response: [String]) throws {
+        guard let line = response.first, let settings = AutoplaySettings(reply: line) else {
+            throw MonocError.message("Il C3 non ha restituito le impostazioni di Autoplay.")
+        }
+        autoplaySettings = settings
+    }
+
+    func saveAutoplay(_ settings: AutoplaySettings) async {
+        await perform {
+            guard supportsAutoplay, settings.valid, armed == nil else { return }
+            let codes = settings.codes.isEmpty ? "-" : settings.codes.joined(separator: ",")
+            do {
+                let response = try await serial.request("AUTO SET \(settings.enabled ? 1 : 0) \(settings.seconds) \(codes)")
+                try applyAutoplay(response)
+            } catch {
+                throw MonocError.message("Playlist non salvata. Verifica che le macro personalizzate siano già caricate sul C3.")
+            }
+            status = settings.enabled ? "Autoplay salvato. Puoi avviarlo o lasciarlo partire al prossimo riavvio." : "Autoplay disabilitato."
+        }
+    }
+
+    func startAutoplay() async {
+        await perform {
+            guard supportsAutoplay, autoplaySettings?.enabled == true, pcaReady, uncalibratedAxes.isEmpty else { return }
+            _ = try await serial.request("AUTO RUN")
+            await clearConnection()
+            status = "Autoplay affidato al C3. Riconnetti il Mac per riprendere il controllo."
+        }
     }
 
     var uncalibratedAxes: [String] {
@@ -487,7 +540,7 @@ final class Controller: ObservableObject {
     }
 
     private func installFirmware(_ asset: Release.Asset, expectedVersion: String, port: String) async throws {
-        _ = try await serial.request("STOP")
+        _ = try await serial.request(supportsAutoplay ? "AUTO TAKE" : "STOP")
         armed = nil
         servoCommand = nil
         firmwareUpdate?.phase = .downloading

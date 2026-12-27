@@ -480,6 +480,8 @@ struct ControlPanel: View {
                 action("Spegni pupilla", "LED 1")
             }.disabled(!ready || controller.armed == nil)
             Divider()
+            AutoplayEditor(controller: controller, font: textFont(13))
+            Divider()
             MacroEditor(controller: controller, font: textFont(13),
                         draft: $macroDraft, savedCode: $macroCode, selectedPose: $macroPose)
         }

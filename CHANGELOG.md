@@ -1,5 +1,9 @@
 # Cronologia delle modifiche
 
+## 0.5.2
+
+- **Riproduci bozza** mantiene gli assi abilitati al termine della prova, così l’editing può continuare dalla posa finale. Il rilascio automatico resta attivo per le animazioni richiamate con `PLAY` e per l’Autoplay.
+
 ## 0.5.1
 
 - Il C3 toglie il segnale di comando ai cinque servo al termine di un’animazione, anche tra due voci della playlist autonoma.

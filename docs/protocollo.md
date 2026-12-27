@@ -42,7 +42,7 @@ Nell’editor i cursori inviano `POSE` durante il trascinamento quando tutti gli
 
 Dal firmware 0.4.0, i campi opzionali `pupilla` valgono `-1` per mantenere lo stato, `0` per spegnere e `1` per accendere. Il firmware applica il cambio di stato quando raggiunge il punto della timeline, usando la stessa polarità dei pulsanti dell’app. Le pose registrate prima della 0.4.0 mantengono lo stato della pupilla.
 
-Con tutti gli assi abilitati, `TBEGIN numero_pose` prepara una bozza e sospende la riproduzione in corso. Invia le pose tramite `TPOINT ms x y palpebra bocca collo pupilla`, poi `TPLAY 0` per eseguirla una volta oppure `TPLAY 1` per ripeterla. La bozza resta in RAM. `TSTATUS` restituisce `TIMELINE in_esecuzione ms`; il tempo è quello nominale della timeline, anche quando il C3 estende un tratto per rispettare la velocità. `THALT` ferma la riproduzione mantenendo la posa corrente. `STOP` disabilita le uscite. Continua a inviare il normale `PING` durante le prove.
+Con tutti gli assi abilitati, `TBEGIN numero_pose` prepara una bozza e sospende la riproduzione in corso. Invia le pose tramite `TPOINT ms x y palpebra bocca collo pupilla`, poi `TPLAY 0` per eseguirla una volta oppure `TPLAY 1` per ripeterla. La bozza resta in RAM. `TSTATUS` restituisce `TIMELINE in_esecuzione ms`; il tempo è quello nominale della timeline, anche quando il C3 estende un tratto per rispettare la velocità. Dal firmware 0.5.2, al termine di `TPLAY 0` gli assi restano abilitati per continuare l’editing. `THALT` ferma la riproduzione mantenendo la posa corrente. `STOP` disabilita le uscite. Continua a inviare il normale `PING` durante le prove.
 
 
 ## Playlist autonoma

@@ -88,7 +88,7 @@ final class Controller: ObservableObject {
     @Published var firmwareUpdate: FirmwareUpdateStatus?
     @Published var release: Release?
 
-    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.1"
+    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.2"
     private let serial = SerialLink()
     private var heartbeat: Task<Void, Never>?
     private var transferring = false
@@ -456,7 +456,7 @@ final class Controller: ObservableObject {
                         if released {
                             noteServoRelease()
                         } else {
-                            status = "Riproduzione della bozza terminata."
+                            status = armed == -2 ? "Bozza terminata. Anteprima ancora attiva." : "Riproduzione della bozza terminata."
                         }
                         return
                     }

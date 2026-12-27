@@ -3,7 +3,7 @@
 #include <Update.h>
 #include <Wire.h>
 
-constexpr char VERSION[] = "0.5.1";
+constexpr char VERSION[] = "0.5.2";
 constexpr uint8_t PCA = 0x40;
 constexpr int AXES = 5;
 constexpr int OE = 6;
@@ -271,7 +271,9 @@ void advanceMacro() {
     if (segmentTick == segmentTicks) setTimelinePupil(playingPoses[playingPose].pupil);
 }
 
-void launchMacro(const MacroPose *poses, int count, bool repeat) {
+enum class EndPose { Hold, Release };
+
+void launchMacro(const MacroPose *poses, int count, bool repeat, EndPose endPose) {
     memcpy(playingPoses, poses, count * sizeof(MacroPose));
     playingCount = count;
     playingPose = 0;
@@ -279,7 +281,7 @@ void launchMacro(const MacroPose *poses, int count, bool repeat) {
     loopMacro = repeat;
     startSegment(0);
     animation = 3;
-    releaseAfterAnimation = true;
+    releaseAfterAnimation = endPose == EndPose::Release;
 }
 
 bool playMacro(const char *code) {
@@ -298,7 +300,7 @@ bool playMacro(const char *code) {
         if (legacy) candidate.poses[i].pupil = -1;
         if (!validPose(candidate.poses[i], i, i ? candidate.poses[i - 1].time : 0)) return false;
     }
-    launchMacro(candidate.poses, count, false);
+    launchMacro(candidate.poses, count, false, EndPose::Release);
     return true;
 }
 
@@ -496,7 +498,7 @@ bool previewCommand(const char *input) {
     if (!strncmp(input, "TPOINT ", 7)) return stagePoint(input + 7, true);
     if (sscanf(input, "TPLAY %d%n", &repeat, &end) == 1 && !input[end] &&
         (repeat == 0 || repeat == 1) && stagedPreview && expectedPoses && stagedCount == expectedPoses) {
-        launchMacro(stagedMacro.poses, stagedCount, repeat != 0);
+        launchMacro(stagedMacro.poses, stagedCount, repeat != 0, EndPose::Hold);
         expectedPoses = 0;
         return true;
     }
